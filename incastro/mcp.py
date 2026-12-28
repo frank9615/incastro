@@ -119,7 +119,7 @@ class ServerMCP:
             risposta = {"content": _contenuto(esito), "isError": False}
         except ErroreStrumento as e:
             riuscito, risposta = False, _testo_errore(str(e))
-        except Exception as e:  # noqa: BLE001 - Claude deve sapere che lo strumento si è rotto
+        except Exception as e:
             log.exception("strumento %s", nome)
             riuscito, risposta = False, _testo_errore(f"Errore interno in {nome}: {type(e).__name__}: {e}")
         if self.al_termine:

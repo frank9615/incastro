@@ -66,4 +66,4 @@ def confronta_colori(combaci: Combaci, colori: np.ndarray) -> np.ndarray:
     return np.sqrt(np.maximum(d, 0) * 9.0).astype(np.float32)
 
 
-__all__ = ["colori_lati", "confronta_colori", "in_lab", "SPORGENZA"]
+__all__ = ["SPORGENZA", "colori_lati", "confronta_colori", "in_lab"]

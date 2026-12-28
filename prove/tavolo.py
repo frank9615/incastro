@@ -20,6 +20,7 @@ from .dati import CARTELLA, carica
 
 W, H = 4032, 3024
 SPESSORE = 2.0
+BORDO = 50     # mm di tavolo inquadrati oltre i pezzi, in tutto
 
 
 def legno(w, h, rng, base):
@@ -193,7 +194,7 @@ def main():
     nx, ny = map(int, a.foto.split("x"))
     so = a.sormonto
     # larghezza inquadrata: con nx foto sormontate di `so` si copre tutto il tavolo
-    larg = max((tw + 20) / (nx - (nx - 1) * so), (th + 20) / (ny - (ny - 1) * so) * W / H)
+    larg = max((tw + BORDO) / (nx - (nx - 1) * so), (th + BORDO) / (ny - (ny - 1) * so) * W / H)
     f_px = a.focale / 43.27 * np.hypot(W, H)
     z = larg * f_px / W
     alt = larg * H / W
@@ -206,8 +207,8 @@ def main():
     camere, lavori = [], []
     for r in range(ny):
         for c in range(nx):
-            cx = tw / 2 + (c - (nx - 1) / 2) * (tw + 20 - larg) / max(nx - 1, 1) + rng.uniform(-9, 9)
-            cy = th / 2 + (r - (ny - 1) / 2) * (th + 20 - alt) / max(ny - 1, 1) + rng.uniform(-9, 9)
+            cx = tw / 2 + (c - (nx - 1) / 2) * (tw + BORDO - larg) / max(nx - 1, 1) + rng.uniform(-9, 9)
+            cy = th / 2 + (r - (ny - 1) / 2) * (th + BORDO - alt) / max(ny - 1, 1) + rng.uniform(-9, 9)
             zz = z * rng.uniform(0.97, 1.05)
             incl = (rng.uniform(-3, 3), rng.uniform(-3, 3), rng.uniform(-3, 3))
             Hz = camera(cx, cy, zz, incl, f_px)

@@ -149,11 +149,19 @@ def _quaterne(n: int) -> np.ndarray:
     return np.array(list(combinations(range(n), 4)))
 
 
-def _quattro_angoli(c: np.ndarray, misure: tuple[float, float] | None):
-    """Sceglie fra i candidati i quattro che formano il rettangolo migliore."""
+def _quattro_angoli(c: np.ndarray, misure: tuple[float, float] | None, attesi: np.ndarray | None = None):
+    """Sceglie fra i candidati i quattro che formano il rettangolo migliore.
+
+    Con `attesi` (dove stavano gli angoli prima di un ritocco del contorno) prende i candidati più vicini.
+    """
     idx, p, voto = _candidati(c)
     if len(idx) < 4:
         return None
+    if attesi is not None:
+        d = np.hypot(p[:, None, 0] - attesi[:, 0], p[:, None, 1] - attesi[:, 1])
+        k = d.argmin(0)
+        if len(set(k.tolist())) == 4 and d.min(0).max() < 0.06 and (np.diff(np.roll(idx[k], -int(idx[k].argmin()))) > 0).all():
+            return idx[k], p[k], 0.0
     ordine = np.argsort(idx)
     idx, p, voto = idx[ordine], p[ordine], voto[ordine]
     # Costo di ogni coppia di candidati consecutivi. Da un angolo vero il bordo parte lungo il lato;
@@ -193,8 +201,12 @@ def _quattro_angoli(c: np.ndarray, misure: tuple[float, float] | None):
     return idx[comb[k]], p[comb[k]], float(punti[k])
 
 
-def analizza(contorno: np.ndarray, misure: tuple[float, float] | None = None) -> Forma | None:
-    """Dal contorno alla forma. `misure` = (larghezza, altezza) tipiche di una casella, se note."""
+def analizza(contorno: np.ndarray, misure: tuple[float, float] | None = None,
+             prima: Forma | None = None) -> Forma | None:
+    """Dal contorno alla forma. `misure` = (larghezza, altezza) tipiche di una casella, se note.
+
+    `prima`: la forma dello stesso pezzo con un contorno quasi uguale; gli angoli restano quelli.
+    """
     lato = float(np.sqrt(abs(area(contorno))))
     if lato < 8:
         return None
@@ -202,7 +214,8 @@ def analizza(contorno: np.ndarray, misure: tuple[float, float] | None = None) ->
         contorno = contorno[::-1]
     perimetro = np.hypot(*np.diff(np.vstack([contorno, contorno[:1]]), axis=0).T).sum() / lato
     c = ricampiona(contorno / lato, int(round(perimetro / PASSO)), chiuso=True)
-    scelta = _quattro_angoli(c, None if misure is None else (misure[0] / lato, misure[1] / lato))
+    scelta = _quattro_angoli(c, None if misure is None else (misure[0] / lato, misure[1] / lato),
+                             None if prima is None else prima.angoli / lato)
     if scelta is None:
         return None
     idx, angoli, punti = scelta
@@ -227,7 +240,7 @@ def analizza(contorno: np.ndarray, misure: tuple[float, float] | None = None) ->
         profili[i] = ricampiona(locale, PUNTI_LATO)
         lunghezze[i] = L
     return Forma(c * lato, angoli * lato, tipi, lunghezze * lato, profili * lato,
-                 float(np.exp(min(punti, 0) / 12)), lato)
+                 prima.qualita if punti == 0 and prima is not None else float(np.exp(min(punti, 0) / 12)), lato)
 
 
 def misure_tipiche(forme: list[Forma | None]) -> tuple[float, float] | None:
@@ -249,13 +262,60 @@ def analizza_tutti(contorni: list[np.ndarray | None], mappa=map) -> list[Forma |
     return list(mappa(lambda c: None if c is None else analizza(c, misure), contorni))
 
 
+def allarga(contorno: np.ndarray, d: float) -> np.ndarray:
+    """Sposta il bordo di d verso fuori (d < 0: verso dentro), senza lasciare cappi negli angoli."""
+    n = max(400, int(np.hypot(*np.diff(np.vstack([contorno, contorno[:1]]), axis=0).T).sum() / 1.5))
+    c = ricampiona(contorno, n, chiuso=True)
+    return senza_cappi(c + _normali(_liscia(c, 1.5)) * d)
+
+
+def senza_cappi(c: np.ndarray, massimo: int = 26) -> np.ndarray:
+    """Toglie gli anellini e le punte che nascono spostando i punti vicino a un angolo stretto."""
+    n = len(c)
+    passo = np.median(np.hypot(*(np.roll(c, -1, 0) - c).T))
+    via = np.zeros(n, bool)
+    for salto in range(4, massimo):
+        vicino = np.nonzero(np.hypot(*(np.roll(c, -salto, 0) - c).T) < 0.30 * salto * passo)[0]
+        for i in vicino:
+            via[(i + np.arange(1, salto)) % n] = True
+    return c[~via] if via.any() and via.sum() < n / 3 else c
+
+
+def combacia_tutti(contorni: list[np.ndarray | None], avanza=None) -> tuple[list[Forma | None], Combaci | None, float]:
+    """Forma di tutti i pezzi e confronto di tutti i lati, dopo aver tolto il gioco fra i bordi.
+
+    Un bordo misurato appena troppo in fuori (o in dentro) su tutti i pezzi falsa il confronto molto
+    più del rumore: due lati che combaciano devono sovrapporsi. Il gioco si misura sulle coppie che si
+    scelgono a vicenda e si divide a metà fra i due. Restituisce (forme, confronto, misura casella).
+    """
+    dire = avanza or (lambda q: None)
+    forme = analizza_tutti(contorni)
+    misure = misure_tipiche(forme)
+    if misure is None:
+        return forme, None, 0.0
+    misura = float(np.sqrt(misure[0] * misure[1]))
+    dire(0.5)
+    campione = [f if k % max(1, len(forme) // 350) == 0 else None for k, f in enumerate(forme)]
+    spinta = 0.0
+    for giro in range(4):
+        gioco = confronta_lati(campione if giro == 0 and len(forme) < 700 else forme, misura).gioco
+        if abs(gioco) < 0.0025:
+            break
+        spinta -= gioco / 2
+        forme = [None if f is None else (analizza(allarga(c, spinta * misura), misure, f) or f)
+                 for c, f in zip(contorni, forme, strict=True)]
+        campione = forme
+        dire(0.5 + 0.1 * (giro + 1))
+    return forme, confronta_lati(forme, misura), misura
+
+
 @dataclass
 class Combaci:
     """Quanto combaciano una sporgenza e un incavo: matrice degli scarti, in unità di `misura`."""
     sporgenze: np.ndarray  # (S, 2) pezzo, lato
     incavi: np.ndarray     # (I, 2) pezzo, lato
     scarto: np.ndarray     # (S, I) scarto medio quadratico
-    gioco: float           # distanza media fra i due bordi
+    gioco: float           # di quanto i due bordi si sormontano (positivo = contorni troppo larghi)
 
 
 def confronta_lati(forme: list[Forma | None], misura: float, gioco: float | None = None) -> Combaci:
