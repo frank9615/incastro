@@ -51,23 +51,23 @@ def dimensioni_possibili(n_pezzi: int, n_bordo: int, proporzione: float | None =
     return sorted(candidati, key=lambda x: x[2])
 
 
-@dataclass
-class CostoForma:
-    """Trasforma lo scarto fra due lati in un costo: e0 è lo scarto normale di due lati giusti."""
-    e0: float = 0.006
-    peso: float = 5.0
-
-    def __call__(self, e: np.ndarray) -> np.ndarray:
-        return np.minimum(self.peso * np.log1p((e / self.e0) ** 2) / 2, VIETATO)
+# Tarati su 1900 coppie di lati vere, fotografate col telefono: quanto pesa uno scarto di forma e quanto
+# una differenza di colore ai due lati del taglio.
+PESO_FORMA, E0 = 5.4, 0.002
+PESO_COLORE, C0 = 3.2, 12.8
+TIPICO = 0.004                       # scarto di forma normale fra due lati giusti
 
 
-def matrice_lati(forme: list[Forma | None], combaci: Combaci, costo: CostoForma) -> np.ndarray:
-    """S[4p+i, 4q+j]: costo di mettere il lato i del pezzo p contro il lato j del pezzo q."""
+def matrice_lati(forme: list[Forma | None], combaci: Combaci, colore: np.ndarray | None = None) -> np.ndarray:
+    """S[4p+i, 4q+j]: costo (nat) di mettere il lato i del pezzo p contro il lato j del pezzo q."""
     n = 4 * len(forme)
     S = np.full((n, n), VIETATO, np.float32)
     a = combaci.sporgenze[:, 0] * 4 + combaci.sporgenze[:, 1]
     b = combaci.incavi[:, 0] * 4 + combaci.incavi[:, 1]
-    v = costo(combaci.scarto)
+    v = PESO_FORMA * (np.log1p((combaci.scarto / E0) ** 2) - np.log1p((TIPICO / E0) ** 2))
+    if colore is not None:
+        v = v + PESO_COLORE * np.log1p((colore / C0) ** 2)
+    v = np.minimum(v, VIETATO).astype(np.float32)
     S[np.ix_(a, b)] = v
     S[np.ix_(b, a)] = v.T
     for p in range(len(forme)):
@@ -209,6 +209,33 @@ class Solutore:
             if passi % 100 == 0:
                 self.avanzamento(passi / self.N, "crescita")
         return Soluzione(pezzo, giro, self.totale(pezzo, giro))
+
+    def partenze(self, sicuri: float = 6.0) -> dict[int, tuple[int, int]]:
+        """Pezzi che la figura riconosce senza dubbi: un solo posto possibile, e quel posto vuole lui."""
+        per_pezzo = self.U.min(2)                     # (caselle, pezzi)
+        c1 = per_pezzo.argmin(0)
+        due = np.partition(per_pezzo, 1, axis=0)[:2]
+        netto_p = due[1] - due[0]
+        p1 = per_pezzo.argmin(1)
+        tre = np.partition(per_pezzo, 1, axis=1)[:, :2]
+        netto_c = tre[:, 1] - tre[:, 0]
+        presi: dict[int, tuple[int, int]] = {}
+        for p in np.argsort(-netto_p):
+            c = int(c1[p])
+            if netto_p[p] < sicuri or p1[c] != p or netto_c[c] < sicuri / 2 or c in presi:
+                continue
+            g = int(self.U[c, p].argmin())
+            if np.partition(self.U[c, p], 1)[1] - self.U[c, p, g] < 3 or self.U[c, p, g] > 0.7 * VIETATO:
+                continue
+            # chi è già accanto deve poterci stare
+            v = [(d, int(v)) for d, v in enumerate(self.vicini[c]) if v in presi]
+            if any(self.costo_vicino(d, *presi[w])[p, g] > 0.7 * VIETATO for d, w in v):
+                continue
+            presi[c] = (int(p), g)
+        for c, (p, g) in self.fissi.items():
+            presi = {k: v for k, v in presi.items() if v[0] != p}
+            presi[c] = (p, g)
+        return presi
 
     # --- ripasso -----------------------------------------------------------------------------
     def ripassa(self, s: Soluzione, giri: int = 40, pazienza: int = 8) -> Soluzione:
