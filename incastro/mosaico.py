@@ -107,7 +107,9 @@ def punti(bgr: np.ndarray, maschera: np.ndarray | None, massimo: int = 4500):
     kp, d = cv2.SIFT_create(nfeatures=massimo, contrastThreshold=0.012, edgeThreshold=14).detectAndCompute(g, m)
     if d is None or len(kp) < 8:
         return np.zeros((0, 2)), np.zeros((0, 128), np.float32)
-    xy = (np.array([k.pt for k in kp]) + 0.5) / s - 0.5
+    forti = np.argsort([-k.response for k in kp])  # i più riconoscibili per primi
+    xy = (np.array([kp[i].pt for i in forti]) + 0.5) / s - 0.5
+    d = d[forti]
     d = np.sqrt(d / np.maximum(d.sum(1, keepdims=True), 1e-6)).astype(np.float32)  # RootSIFT
     return xy, d
 
@@ -155,21 +157,29 @@ def _scomponi(H: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def unisci(punti_foto: list, dimensioni: list[tuple[int, int]], focali: list[tuple[float, bool]],
-           lavoratori: int = 4, avanza: Callable[[float], None] | None = None) -> Mosaico:
+           avanza: Callable[[float], None] | None = None) -> Mosaico:
     """Trova come si sormontano le foto e mette ognuna al suo posto sul piano del tavolo.
 
     `punti_foto[i]` viene da `punti()`, `dimensioni[i]` = (larghezza, altezza).
     """
     n = len(punti_foto)
-    coppie = [(i, j) for i in range(n) for j in range(i + 1, n)]
     legami: dict[tuple[int, int], tuple] = {}
-    with ThreadPoolExecutor(lavoratori) as ex:
-        for k, ((i, j), l) in enumerate(zip(coppie, ex.map(
-                lambda c: _lega(punti_foto[c[0]], punti_foto[c[1]], dimensioni[c[0]]), coppie), strict=True)):
-            if l is not None:
-                legami[i, j] = l
-            if avanza:
-                avanza(0.8 * (k + 1) / len(coppie))
+    # prima con pochi punti per foto; quelle rimaste isolate si riprovano con tutti
+    pochi = [(p[:1500], d[:1500]) for p, d in punti_foto]
+    coppie = [(i, j) for i in range(n) for j in range(i + 1, n)]
+    for giro, base in enumerate((pochi, punti_foto)):
+        if giro:
+            gruppi = _collegati(n, legami)
+            if len(set(gruppi)) == 1:
+                break
+            coppie = [(i, j) for i, j in coppie if gruppi[i] != gruppi[j]]
+        with ThreadPoolExecutor(4) as ex:
+            for k, ((i, j), l) in enumerate(zip(coppie, ex.map(
+                    lambda c, base=base: _lega(base[c[0]], base[c[1]], dimensioni[c[0]]), coppie), strict=True)):
+                if l is not None:
+                    legami[i, j] = l
+                if avanza:
+                    avanza(0.8 * (k + 1) / len(coppie))
     # gruppi di foto collegate fra loro
     vicini: dict[int, list] = {i: [] for i in range(n)}
     for (i, j), (a, _, _) in legami.items():
@@ -213,6 +223,19 @@ def unisci(punti_foto: list, dimensioni: list[tuple[int, int]], focali: list[tup
     if avanza:
         avanza(1.0)
     return Mosaico(viste, np.ones((n, 3)), float(np.median(errori)) if errori else 0.0, gruppo)
+
+
+def _collegati(n: int, legami: dict) -> list[int]:
+    capo = list(range(n))
+
+    def su(i):
+        while capo[i] != i:
+            i = capo[i]
+        return i
+
+    for i, j in legami:
+        capo[su(i)] = su(j)
+    return [su(i) for i in range(n)]
 
 
 def _sistema(viste: list, membri: list[int], legami: dict, focale_nota: bool, massimo: int = 90) -> float:

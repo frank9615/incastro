@@ -15,6 +15,8 @@ from itertools import combinations
 import cv2
 import numpy as np
 
+from .lavoro import mappa
+
 DRITTO, SPORGENZA, INCAVO = 0, 1, -1
 PUNTI_LATO = 64
 PASSO = 0.01  # passo del contorno ricampionato, in unità di "lato" = radice dell'area
@@ -252,14 +254,23 @@ def misure_tipiche(forme: list[Forma | None]) -> tuple[float, float] | None:
     return float(np.median(coppie.max(1))), float(np.median(coppie.min(1)))
 
 
-def analizza_tutti(contorni: list[np.ndarray | None], mappa=map) -> list[Forma | None]:
+def _uno(a: tuple) -> Forma | None:
+    contorno, misure, prima, spinta = a
+    if contorno is None:
+        return None
+    if spinta:
+        contorno = allarga(contorno, spinta)
+    return analizza(contorno, misure, prima) or prima
+
+
+def analizza_tutti(contorni: list[np.ndarray | None]) -> list[Forma | None]:
     """Due passaggi: il secondo conosce la misura tipica delle caselle e non prende più per angolo
-    il bordo di un incavo. `mappa` permette di dividere il lavoro (es. ThreadPoolExecutor.map)."""
-    prima = list(mappa(lambda c: None if c is None else analizza(c), contorni))
+    il bordo di un incavo."""
+    prima = mappa(_uno, [(c, None, None, 0) for c in contorni], insieme=32)
     misure = misure_tipiche(prima)
     if misure is None:
         return prima
-    return list(mappa(lambda c: None if c is None else analizza(c, misure), contorni))
+    return mappa(_uno, [(c, misure, None, 0) for c in contorni], insieme=32)
 
 
 def allarga(contorno: np.ndarray, d: float) -> np.ndarray:
@@ -302,8 +313,8 @@ def combacia_tutti(contorni: list[np.ndarray | None], avanza=None) -> tuple[list
         if abs(gioco) < 0.0025:
             break
         spinta -= gioco / 2
-        forme = [None if f is None else (analizza(allarga(c, spinta * misura), misure, f) or f)
-                 for c, f in zip(contorni, forme, strict=True)]
+        forme = mappa(_uno, [(None if f is None else c, misure, f, spinta * misura)
+                             for c, f in zip(contorni, forme, strict=True)], insieme=32)
         campione = forme
         dire(0.5 + 0.1 * (giro + 1))
     return forme, confronta_lati(forme, misura), misura

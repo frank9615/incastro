@@ -8,27 +8,63 @@ meglio (quella da cui il cartone di fianco non si vede).
 from __future__ import annotations
 
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 
 import cv2
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial import cKDTree
 
+from . import forma as fo
 from . import mosaico as mo
 from . import pezzi as pz
 from .forma import _normali, area, ricampiona
+from .lavoro import mappa
+
+
+@lru_cache(maxsize=3)
+def _apri(file: str) -> np.ndarray:
+    im = cv2.imdecode(np.fromfile(file, np.uint8), cv2.IMREAD_COLOR)
+    if im is None:
+        raise OSError(f"non riesco ad aprire {file}")
+    return im
 
 
 @dataclass
 class Foto:
-    """Una foto da leggere quando serve: tenerle tutte aperte occuperebbe gigabyte."""
-    leggi: Callable[[], np.ndarray]     # immagine BGR già dritta
+    """Una foto già dritta, su disco: si legge quando serve, tenerle tutte aperte occuperebbe gigabyte."""
+    file: Path
     larghezza: int
     altezza: int
     focale35: float | None = None
     nome: str = ""
+
+    def leggi(self) -> np.ndarray:
+        return _apri(str(self.file))
+
+
+@dataclass
+class Analisi:
+    """Quello che si ricava da una foto sola, appena arriva."""
+    trovati: list[pz.Trovato]
+    tavolo: pz.Tavolo
+    punti: tuple[np.ndarray, np.ndarray]
+    lato: float = 0.0                   # lato tipico di un pezzo, in pixel
+    nitidezza: float = 0.0
+
+
+def analizza_foto(file: Path | str) -> Analisi:
+    im = _apri(str(file))
+    T, tav = pz.trova(im)
+    m = np.zeros(im.shape[:2], np.uint8)
+    for x in T:
+        cv2.fillPoly(m, [np.round(x.contorno).astype(np.int32)], 255)
+    m = cv2.erode(m, np.ones((5, 5), np.uint8))
+    interi = [x for x in T if not x.bordo_foto]
+    return Analisi(T, tav, mo.punti(im, m), float(np.sqrt(np.median([x.area for x in interi]))) if interi else 0.0,
+                   float(np.median([x.nitidezza for x in interi])) if interi else 0.0)
 
 
 @dataclass
@@ -57,38 +93,39 @@ class Raccolta:
 Avanza = Callable[[str, float], None]
 
 
-def raccogli(foto: list[Foto], avanza: Avanza | None = None, lavoratori: int = 4) -> Raccolta:
-    """Tutto il percorso, dalle foto ai pezzi numerati."""
+def raccogli(foto: list[Foto], analisi: list[Analisi] | None = None, avanza: Avanza | None = None) -> Raccolta:
+    """Tutto il percorso, dalle foto ai pezzi numerati. `analisi`: se già fatta all'arrivo delle foto."""
     dire = avanza or (lambda testo, quota: None)
-    fatte = [0]
-
-    def prima(f: Foto):
-        im = f.leggi()
-        T, tav = pz.trova(im)
-        m = np.zeros(im.shape[:2], np.uint8)
-        for x in T:
-            cv2.fillPoly(m, [np.round(x.contorno).astype(np.int32)], 255)
-        m = cv2.erode(m, np.ones((5, 5), np.uint8))
-        r = T, tav, mo.punti(im, m) if len(foto) > 1 else (np.zeros((0, 2)), np.zeros((0, 128)))
-        fatte[0] += 1
-        dire("Cerco i pezzi nelle foto", fatte[0] / len(foto) * 0.4)
-        return r
-
-    with ThreadPoolExecutor(min(lavoratori, 4)) as ex:
-        A = list(ex.map(prima, foto))
-    trovati, tavoli = [a[0] for a in A], [a[1] for a in A]
-    dire("Unisco le foto", 0.4)
-    mos = mo.unisci([a[2] for a in A], [(f.larghezza, f.altezza) for f in foto],
+    if analisi is None:
+        dire("Cerco i pezzi nelle foto", 0.0)
+        analisi = mappa(analizza_foto, [f.file for f in foto], lambda q: dire("Cerco i pezzi nelle foto", 0.35 * q))
+    dire("Unisco le foto", 0.35)
+    mos = mo.unisci([a.punti for a in analisi], [(f.larghezza, f.altezza) for f in foto],
                     [mo.focale_pixel({"focale35": f.focale35}, f.larghezza, f.altezza) for f in foto],
-                    lavoratori, lambda q: dire("Unisco le foto", 0.4 + 0.2 * q))
-    r = Raccolta(foto, mos, [], 1.0, trovati)
+                    lambda q: dire("Unisco le foto", 0.35 + 0.25 * q))
+    r = Raccolta(foto, mos, [], 1.0, [a.trovati for a in analisi])
     _riconosci(r)
-    dire("Seguo i bordi", 0.62)
-    _bordi(r, tavoli, lavoratori, lambda q: dire("Seguo i bordi", 0.62 + 0.36 * q))
+    if any(sum(v.gruppo == g for v in mos.viste) <= 3 for g in range(mos.gruppi)):
+        _metti_in_piano(r)
+    dire("Seguo i bordi dei pezzi", 0.62)
+    _bordi(r, [a.tavolo for a in analisi], lambda q: dire("Seguo i bordi dei pezzi", 0.62 + 0.36 * q))
     _numera(r)
     _avvisi(r)
     dire("Pezzi pronti", 1.0)
     return r
+
+
+def _metti_in_piano(r: Raccolta) -> None:
+    """Con poche foto l'inclinazione del telefono si ricava dai pezzi: tutti uguali, angoli retti."""
+    contorni = [r.mosaico.viste[p.foto].verso_piano(r.trovati[p.foto][p.viste[0][1]].contorno) for p in r.pezzi]
+    forme = mappa(fo.analizza, contorni, insieme=32)
+    misure = fo.misure_tipiche(forme)
+    if misure is None:
+        return
+    buone = [(p.gruppo, f.angoli) for p, f in zip(r.pezzi, forme, strict=True) if f is not None and f.qualita > 0.5]
+    mo.raddrizza(r.mosaico, buone)
+    r.pezzi = []
+    _riconosci(r)
 
 
 def _riconosci(r: Raccolta) -> None:
@@ -131,7 +168,7 @@ def _riconosci(r: Raccolta) -> None:
         r.pezzi += scelti
 
 
-def _bordi(r: Raccolta, tavoli: list, lavoratori: int, avanza: Callable[[float], None]) -> None:
+def _bordi(r: Raccolta, tavoli: list, avanza: Callable[[float], None]) -> None:
     """Il bordo della faccia di ogni pezzo, fuso da tutte le foto in cui si vede intero."""
     mos = r.mosaico
     # al massimo le tre viste migliori per pezzo
@@ -142,34 +179,33 @@ def _bordi(r: Raccolta, tavoli: list, lavoratori: int, avanza: Callable[[float],
         p.foto = p.viste[0][0]
         for f, i in p.viste:
             compiti.setdefault(f, []).append((n, i))
+    lavori = [(r.foto[f].file, f, mos.viste[f], tavoli[f], r.spessore * r.casella,
+               [(n, r.trovati[f][i], r.pezzi[n].centro) for n, i in c]) for f, c in compiti.items()]
     risultati: dict[int, list] = {n: [] for n in range(len(r.pezzi))}
-    fatti = [0]
-
-    def una(f: int):
-        im, v = r.foto[f].leggi(), mos.viste[f]
-        lavori = [(n, r.trovati[f][i], v.cartone(r.pezzi[n].centro, r.spessore * r.casella)) for n, i in compiti[f]]
-        larghi = sorted((l for l in lavori if not l[1].bordo_foto), key=lambda l: -np.hypot(*l[2]))[:24]
-        if larghi and np.hypot(*larghi[0][2]) > 3:
-            pz.impara_cartone(im, tavoli[f], [(t.contorno, b) for _, t, b in larghi])
-        out = []
-        for n, t, b in lavori:
-            if t.bordo_foto:
-                out.append((n, f, v.verso_piano(t.contorno), np.zeros(len(t.contorno))))
-                continue
-            c, w = pz.faccia(im, t.contorno, b, tavoli[f])
-            out.append((n, f, v.verso_piano(c), w))
-        fatti[0] += 1
-        avanza(fatti[0] / len(compiti))
-        return out
-
-    with ThreadPoolExecutor(lavoratori) as ex:
-        for out in ex.map(una, list(compiti)):
-            for n, f, c, w in out:
-                risultati[n].append((f, c, w))
+    for out in mappa(_bordi_foto, lavori, avanza):
+        for n, f, c, w in out:
+            risultati[n].append((f, c, w))
     for n, p in enumerate(r.pezzi):
         viste = sorted(risultati[n], key=lambda x, p=p: [f for f, _ in p.viste].index(x[0]))
         p.contorno = _fondi(viste, r.casella)
         p.centro = p.contorno.mean(0)
+
+
+def _bordi_foto(lavoro: tuple) -> list:
+    file, f, v, tav, spessore, compiti = lavoro
+    im = _apri(str(file))
+    lavori = [(n, t, v.cartone(centro, spessore)) for n, t, centro in compiti]
+    larghi = sorted((l for l in lavori if not l[1].bordo_foto), key=lambda l: -np.hypot(*l[2]))[:24]
+    if larghi and np.hypot(*larghi[0][2]) > 3:
+        pz.impara_cartone(im, tav, [(t.contorno, b) for _, t, b in larghi])
+    out = []
+    for n, t, b in lavori:
+        if t.bordo_foto:
+            out.append((n, f, v.verso_piano(t.contorno), np.zeros(len(t.contorno))))
+        else:
+            c, w = pz.faccia(im, t.contorno, b, tav)
+            out.append((n, f, v.verso_piano(c), w))
+    return out
 
 
 def _fondi(viste: list, casella: float) -> np.ndarray:
@@ -180,7 +216,6 @@ def _fondi(viste: list, casella: float) -> np.ndarray:
         return ricampiona(base, n, chiuso=True)
     norm = _normali(base)
     somme, pesi = np.zeros(len(base)), 1 / (1 + (w0 / 2.0) ** 2)
-    pesi0 = pesi.copy()
     for _, c, w in viste[1:]:
         # un piccolo spostamento rigido fra le due foto è un errore di unione: si toglie
         A = cKDTree(c)
@@ -201,7 +236,6 @@ def _fondi(viste: list, casella: float) -> np.ndarray:
     # la correzione passa liscia da un tratto all'altro
     num = gaussian_filter1d(somme, 1.0, mode="wrap")
     den = gaussian_filter1d(pesi, 1.0, mode="wrap")
-    del pesi0
     return ricampiona(base + norm * (num / np.maximum(den, 1e-6))[:, None], n, chiuso=True)
 
 

@@ -2,7 +2,8 @@
 
 Gli angoli del pezzo dicono già come sta girato (a meno di quarti di giro) e dove cade nella casella:
 resta da confrontare 4 x pezzi x caselle immagini piccole, con piccoli spostamenti. Tutto si riduce a
-prodotti fra matrici, quindi anche mille pezzi contro mille caselle costano pochi secondi.
+prodotti fra matrici, quindi anche mille pezzi contro mille caselle costano pochi secondi. Il confronto
+si fa a metà risoluzione: perdona meglio i piccoli errori di posizione ed è quattro volte più svelto.
 
 I colori della scatola non sono mai quelli della foto: prima si trovano da soli alcuni abbinamenti
 sicuri (punti riconoscibili in comune), da quelli si impara come passare dagli uni agli altri.
@@ -18,7 +19,7 @@ import numpy as np
 from .forma import Forma
 
 R = 24            # pixel per casella nel confronto
-BORDO = 9         # quanto si guarda oltre la casella (le sporgenze)
+BORDO = 10        # quanto si guarda oltre la casella (le sporgenze)
 D = R + 2 * BORDO  # lato delle immagini confrontate
 
 
@@ -113,42 +114,50 @@ def in_lab(bgr: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(v.reshape(-1, 1, 3), cv2.COLOR_BGR2LAB).reshape(bgr.shape)
 
 
-def distanze(T: np.ndarray, M: np.ndarray, F: np.ndarray, V: np.ndarray, righe: int, colonne: int,
-             spostamenti=range(-4, 5, 2), kappa: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+def distanze(T: np.ndarray, M: np.ndarray, F: np.ndarray, righe: int, colonne: int, spostamenti,
+             kappa: float = 0.0, passo: int = R) -> tuple[np.ndarray, np.ndarray]:
     """Differenza media (per pixel) fra ogni pezzo in ogni giro e ogni casella, al miglior spostamento.
 
-    T (N, 4, D, D, C) e F (H, W, C) sono nello stesso spazio. Restituisce (N, P, 4) e lo spostamento scelto.
+    T (N, 4, d, d, C) e F (H, W, C) sono nello stesso spazio; `passo` è la casella in pixel. `kappa` toglie
+    in parte la differenza media di colore, che dipende dalla luce più che dal disegno.
+    Restituisce (N, P, 4) e l'indice dello spostamento scelto.
     """
-    N, C = len(T), T.shape[-1]
+    N, _, lato, _, C = T.shape
     t = (T * M[..., None]).reshape(4 * N, -1)
     m = M.reshape(4 * N, -1)
-    q = (T.reshape(4 * N, -1, C) ** 2).sum(-1) * m
-    tc = [t.reshape(4 * N, -1, C)[..., c].copy() for c in range(C)]
+    peso = np.maximum(m.sum(1), 1e-3)[:, None]
+    q = np.einsum("ij,ij->i", t, T.reshape(4 * N, -1))[:, None] / peso
+    st = t.reshape(4 * N, -1, C).sum(1)
+    t, m = t / peso, m / peso
     meglio = np.full((4 * N, righe * colonne), np.inf, np.float32)
     quale = np.zeros_like(meglio, np.int16)
-    larga = cv2.copyMakeBorder(F, 8, 8, 8, 8, cv2.BORDER_REPLICATE)
-    valida = cv2.copyMakeBorder(V, 8, 8, 8, 8, cv2.BORDER_CONSTANT, value=0)
-    finestre = np.lib.stride_tricks.sliding_window_view(larga, (D, D), axis=(0, 1))  # (.., C, D, D)
-    finv = np.lib.stride_tricks.sliding_window_view(valida, (D, D))
+    b = max(abs(x) for x in spostamenti) + 1
+    larga = cv2.copyMakeBorder(F, b, b, b, b, cv2.BORDER_REPLICATE)
+    finestre = np.lib.stride_tricks.sliding_window_view(larga, (lato, lato), axis=(0, 1))  # (.., C, d, d)
     k = 0
     for dy in spostamenti:
         for dx in spostamenti:
-            f = finestre[8 + dy::R, 8 + dx::R][:righe, :colonne].transpose(0, 1, 3, 4, 2).reshape(righe * colonne, -1, C)
-            v = finv[8 + dy::R, 8 + dx::R][:righe, :colonne].reshape(righe * colonne, -1)
-            fv = (f * v[..., None]).astype(np.float32)
-            peso = m @ v.T
-            # somma dei quadrati sui soli punti validi: Σ m v (t - f)²
-            d = q @ v.T - 2 * (t @ fv.reshape(len(fv), -1).T) + m @ (fv * f).sum(-1).T
+            f = finestre[b + dy::passo, b + dx::passo][:righe, :colonne].transpose(0, 1, 3, 4, 2)
+            f = f.reshape(righe * colonne, -1, C)
+            d = q - 2 * (t @ f.reshape(len(f), -1).T) + m @ (f * f).sum(-1).T
             if kappa:
                 for c in range(C):
-                    diff = tc[c] @ v.T - m @ fv[..., c].T
-                    d -= kappa * diff ** 2 / np.maximum(peso, 1)
-            d = d / np.maximum(peso, 1) + 1e6 * (peso < 0.35 * m.sum(1, keepdims=True))
+                    d -= kappa * (st[:, c, None] / peso - m @ f[..., c].T) ** 2
             ok = d < meglio
-            meglio[ok] = d[ok]
-            quale[ok] = k
+            np.copyto(meglio, d, where=ok)
+            np.copyto(quale, np.int16(k), where=ok)
             k += 1
-    return meglio.reshape(N, 4, -1).transpose(0, 2, 1), quale.reshape(N, 4, -1).transpose(0, 2, 1)
+    return (np.maximum(meglio, 0).reshape(N, 4, -1).transpose(0, 2, 1), quale.reshape(N, 4, -1).transpose(0, 2, 1))
+
+
+def dimezza(X: np.ndarray) -> np.ndarray:
+    """Metà risoluzione, sulle ultime due dimensioni spaziali (d, d) o (d, d, C)."""
+    canali = X.shape[-1] == 3
+    if not canali:
+        X = X[..., None]
+    X = X[..., : X.shape[-3] // 2 * 2, : X.shape[-2] // 2 * 2, :]
+    Y = (X[..., ::2, ::2, :] + X[..., 1::2, ::2, :] + X[..., ::2, 1::2, :] + X[..., 1::2, 1::2, :]) / 4
+    return Y if canali else Y[..., 0]
 
 
 # --- colori: dai pezzi fotografati alla figura stampata ------------------------------------------
@@ -197,23 +206,27 @@ def colori_iniziali(TL: np.ndarray, M: np.ndarray, FL: np.ndarray, V: np.ndarray
 
 # --- dalla somiglianza alla probabilità -----------------------------------------------------------
 
-S0, B0, KAPPA = 1.9, 0.033, 0.9     # tarati su 1000 pezzi veri contro la foto della loro scatola
+S0, B0, KAPPA = 1.7, 0.017, 0.9     # tarati su 1000 pezzi veri contro la foto della loro scatola
 DUBBIO = 0.02                       # quota di caselle dove la figura inganna (loghi, riflessi)
+SPOSTAMENTI = range(-2, 3)          # in pixel a metà risoluzione: 2 pixel = 1/6 di casella
 
 
-def energia_figura(T: np.ndarray, M: np.ndarray, FL: np.ndarray, V: np.ndarray, righe: int, colonne: int,
-                   spostamenti=range(-4, 5, 2)) -> tuple[np.ndarray, np.ndarray]:
-    """U (caselle, pezzi, giri) in nat, e lo spostamento migliore di ogni confronto. T e FL sono in Lab."""
-    d, quale = distanze(T, M, FL, V, righe, colonne, spostamenti, KAPPA)
+def disegno(T: np.ndarray, M: np.ndarray) -> np.ndarray:
+    """Quanto è disegnato ogni pezzo: varianza dei colori (un pezzo di cielo vale quasi zero)."""
     N = len(T)
     m = M[:, 0].reshape(N, -1) + 1e-9
     x = T[:, 0].reshape(N, -1, 3)
     media = (x * m[..., None]).sum(1) / m.sum(1, keepdims=True)
-    var = (((x - media[:, None]) ** 2).sum(-1) * m).sum(1) / m.sum(1)
-    u = d / (S0 + B0 * var)[:, None, None]
+    return (((x - media[:, None]) ** 2).sum(-1) * m).sum(1) / m.sum(1)
+
+
+def energia_figura(T: np.ndarray, M: np.ndarray, FL: np.ndarray, righe: int, colonne: int) -> tuple[np.ndarray, np.ndarray]:
+    """U (caselle, pezzi, giri) in nat e lo spostamento migliore (N, P, 4) di ogni confronto. T e FL in Lab."""
+    d, quale = distanze(dimezza(T), dimezza(M), dimezza(FL), righe, colonne, SPOSTAMENTI, KAPPA, R // 2)
+    u = d / (S0 + B0 * disegno(T, M))[:, None, None]
     u -= u.min((1, 2), keepdims=True)
     # una casella può essere coperta da un logo: oltre un certo punto la figura non dice più nulla
     tetto = np.log((1 - DUBBIO) / DUBBIO * righe * colonne * 4)
     u = -np.logaddexp(-u, -tetto)
-    u[M[:, 0].reshape(N, -1).sum(1) < 20] = 0
+    u[M[:, 0].reshape(len(M), -1).sum(1) < 20] = 0
     return u.transpose(1, 0, 2).astype(np.float32), quale

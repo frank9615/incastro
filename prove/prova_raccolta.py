@@ -50,7 +50,7 @@ if __name__ == "__main__":
     P = carica(V["set"])
     t0 = time.time()
     tappe = {}
-    r = raccolta.raccogli(cartella(cart), lambda s, q: tappe.setdefault(s, time.time() - t0), 5)
+    r = raccolta.raccogli(cartella(cart), None, lambda s, q: tappe.setdefault(s, time.time() - t0))
     t1 = time.time() - t0
     vero, veri = abbina(r, V, P)
     n = len(veri)
@@ -71,6 +71,4 @@ if __name__ == "__main__":
     ok = [f is not None and any((np.roll(f.tipi, k) == t).all() for k in range(4)) for f, t in zip(F, tv, strict=True)]
     print(f"forma letta giusta: {sum(ok)}/{len(ok)}")
     if "--salva" in sys.argv:
-        for f in r.foto:
-            f.leggi = None
         pickle.dump((r, F, m, vero), open(CARTELLA / "cache" / f"raccolta_{nome}.pkl", "wb"))
