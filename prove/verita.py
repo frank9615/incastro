@@ -14,6 +14,11 @@ def carica_raccolta(nome):
     return r, m, V, carica(V["set"])
 
 
+def apri(nome):
+    V = json.loads((CARTELLA / "tavoli" / nome / "verita.json").read_text())
+    return V, carica(V["set"])
+
+
 def giuste(r, F, V, P, giri_figura):
     """Per ogni pezzo trovato: (casella, giro) giusti nella griglia girata come la figura, o (-1, 0).
 

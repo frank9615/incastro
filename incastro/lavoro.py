@@ -13,7 +13,14 @@ _UN_FILO = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 
 
 def quanti() -> int:
-    return max(1, min(6, (os.cpu_count() or 4) // 2 - 1))
+    """Processi da usare: metà dei processori, e non più di quanti ne regge la memoria libera adesso."""
+    n = min(6, (os.cpu_count() or 4) // 2 - 1)
+    try:
+        import psutil
+        n = min(n, int(psutil.virtual_memory().available / 1.5e9))
+    except ImportError:
+        pass
+    return max(1, n)
 
 
 def rilassa() -> None:
@@ -22,8 +29,8 @@ def rilassa() -> None:
         import psutil
         p = psutil.Process()
         p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)
-    except Exception:
-        pass
+    except (ImportError, OSError):
+        return      # si lavora lo stesso, solo senza riguardi
 
 
 def _inizio() -> None:
@@ -39,9 +46,10 @@ def _apri() -> ProcessPoolExecutor:
             prima = {k: os.environ.get(k) for k in _UN_FILO}
             os.environ.update(dict.fromkeys(_UN_FILO, "1"))  # ogni processo usa un solo filo
             try:
-                _piscina = ProcessPoolExecutor(quanti(), initializer=_inizio)
+                n = quanti()
+                _piscina = ProcessPoolExecutor(n, initializer=_inizio)
                 _piscina.submit(int).result()  # fa partire i processi mentre l'ambiente è quello giusto
-                for _ in range(quanti()):
+                for _ in range(n):
                     _piscina.submit(int)
             finally:
                 for k, v in prima.items():
