@@ -156,7 +156,42 @@ Livello 0 = piena risoluzione, ogni livello dimezza. Le coordinate sono punti de
 - `{"tipo": "claude", "puzzle": id, "evento": "avvio" | "testo" | "pensiero" | "azione" | "fine", "testo": "..."}`:
   che cosa sta facendo Claude, in parole semplici («Guarda la zona riga 3, colonna 12»).
 - `{"tipo": "elenco"}`: la lista dei puzzle è cambiata.
+- `{"tipo": "stato"}`: è cambiato qualcosa in `/api/stato` (Claude, rete, impostazioni).
 - `{"tipo": "telefoni", "collegati": n}`.
+
+## Fra i moduli Python
+
+Il server non sa niente di Claude, l'aiutante non sa niente di HTTP. Si parlano così:
+
+```python
+# aiutante.py (parte claude)
+class Aiutante:
+    def __init__(self, archivio: Archivio, motore: Motore, evento: Callable[[str, dict], None]): ...
+    indirizzo_mcp: str = ""     # lo mette il server quando conosce la porta: "http://127.0.0.1:8377/mcp"
+    chiave: str = ""            # chiave Bearer per /mcp, diversa da quella della pagina: la mette il server
+    da_solo: bool = True        # impostazione claude_da_solo: la mette il server
+    def stato(self) -> dict: ...        # {trovato, versione, accesso, abbonamento, errore, comando}; risponde subito:
+                                        # il controllo vero gira in sottofondo e quando cambia manda evento("stato", {})
+    def chiedi(self, puzzle: Puzzle, compito: str, testo: str = "") -> None: ...   # in sottofondo; NonPronto se non si può
+    def ferma(self, puzzle: Puzzle) -> None: ...
+    def figura_cambiata(self, puzzle: Puzzle) -> None: ...          # il server la chiama dopo una figura nuova
+    def lavoro_finito(self, puzzle: Puzzle, tipo: str) -> None: ... # collegata a motore.finito
+    def chiudi(self) -> None: ...
+
+# strumenti.py (parte claude)
+def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante) -> ServerMCP: ...
+# il server controlla chiave e provenienza, poi: await mcp.gestisci(richiesta, puzzle=id_oppure_None)
+
+# stampa.py (parte pacchetto)
+def guida(puzzle: Puzzle, uscita: Path) -> None: ...        # scrive il PDF; NonPronto se il puzzle non è risolto
+
+# disegni.py (parte server)
+def anteprima(puzzle: Puzzle, lato: int = 900) -> bytes: ...
+```
+
+`evento(tipo, dati)` si può chiamare da qualsiasi thread: ci pensa il server a portarlo alle pagine aperte.
+Le funzioni pesanti (`motore.ricalcola`, `motore.caldo`, `viste.*`, `anteprima`) si chiamano fuori dal ciclo asincrono
+(`run_in_threadpool`).
 
 ## Pagina
 
