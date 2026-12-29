@@ -8,7 +8,9 @@ fa a blocchi e si salva a tessere, come le mappe: chi guarda carica solo quello 
 from __future__ import annotations
 
 import json
+import secrets
 import shutil
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -86,9 +88,25 @@ def disegna(r: Raccolta, cartella: Path, avanza: Callable[[float], None] | None 
         quarto = _meta(quarto)
     (nuova / "tavolo.json").write_text(json.dumps({"larghezza": t.larghezza, "altezza": t.altezza,
                                                    "livelli": t.livelli, "tessera": TESSERA}))
-    shutil.rmtree(cartella, ignore_errors=True)
-    nuova.rename(cartella)
+    scambia(nuova, cartella)
     return t
+
+
+def scambia(nuova: Path, cartella: Path) -> None:
+    """La cartella nuova al posto della vecchia. Windows non lo permette finché qualcuno sta leggendo una
+    tessera: sono letture di un attimo, si riprova."""
+    vecchia = cartella.with_name(f"{cartella.name}.vecchio-{secrets.token_hex(3)}")
+    for prova in range(80):
+        try:
+            if cartella.exists():
+                cartella.rename(vecchia)
+            nuova.rename(cartella)
+            break
+        except PermissionError:
+            if prova == 79:
+                raise
+            time.sleep(0.05)
+    shutil.rmtree(vecchia, ignore_errors=True)
 
 
 def _giunte(r: Raccolta, t: Tavolo) -> list[tuple[int, int, np.ndarray]]:
@@ -184,8 +202,7 @@ def piramide(img: np.ndarray, cartella: Path) -> dict:
         if max(img.shape[:2]) <= TESSERA:
             break
         img = _meta(img)
-    shutil.rmtree(cartella, ignore_errors=True)
-    nuova.rename(cartella)
+    scambia(nuova, cartella)
     return dati
 
 

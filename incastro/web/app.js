@@ -260,7 +260,7 @@ async function telefono() {
       h('p', {}, 'Inquadra il codice con la fotocamera. Dal telefono scatti le foto dei pezzi e, quando il puzzle è risolto, vedi quale pezzo prendere e dove va.'),
       qr, collegati,
       rete.avviso && h('p', { class: 'nota forse' }, icona('attenzione'), h('span', {}, rete.avviso)),
-      h('p', { class: 'minuto piano' }, 'Il telefono deve stare sulla stessa rete Wi-Fi. Se Windows chiede il permesso, scegli «Consenti» per le reti private.')),
+      h('p', { class: 'minuto piano' }, 'Il telefono deve stare sulla stessa rete Wi-Fi. Se Windows chiede il permesso premi «Consenti»; se ci sono caselle da spuntare, spuntale tutte.')),
     azioni: [{ testo: 'Fatto', valore: true, forte: true }],
   });
   smetti();

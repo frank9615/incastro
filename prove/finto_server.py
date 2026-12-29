@@ -89,7 +89,7 @@ async def stato(r):
     return JSONResponse({"versione": "0.1.0", "puzzle": await run_in_threadpool(lambda: [scheda(p) for p in archivio.elenco()]),
                          "claude": {"trovato": True, "versione": "2.1.358", "accesso": True, "abbonamento": "max", "errore": None,
                                     "comando": "claude mcp add --transport http incastro http://127.0.0.1:8377/mcp --header \"Authorization: Bearer esempio\""},
-                         "rete": _rete(), "impostazioni": impostazioni, "telefoni": 0})
+                         "rete": _rete(), "impostazioni": impostazioni, "telefoni": 0, "esempio": True})
 
 
 async def imposta(r):
@@ -107,6 +107,11 @@ async def nuovo(r):
     p = archivio.nuovo(((await r.json()) or {}).get("nome") or "Puzzle nuovo")
     evento("elenco", {})
     return JSONResponse(traduci(p))
+
+
+async def esempio(r):
+    await asyncio.sleep(3)      # quello vero copia le foto
+    return JSONResponse(await run_in_threadpool(lambda: traduci(next(p for p in archivio.elenco() if p.dati["foto"]))))
 
 
 def _p(r):
@@ -382,7 +387,7 @@ P = "/api/puzzle/{id}"
 rotte = [
     Route("/", lambda r: FileResponse(WEB / "index.html")), Route("/t", lambda r: FileResponse(WEB / "telefono.html")),
     Route("/api/stato", stato), Route("/api/impostazioni", imposta, methods=["POST"]), Route("/api/telefono", telefono, methods=["POST"]),
-    Route("/api/eventi", eventi), Route("/api/puzzle", nuovo, methods=["POST"]),
+    Route("/api/eventi", eventi), Route("/api/puzzle", nuovo, methods=["POST"]), Route("/api/esempio", esempio, methods=["POST"]),
     Route(P, puzzle, methods=["GET", "PATCH", "DELETE"]), Route(P + "/figura", figura, methods=["POST", "PUT"]), Route(P + "/figura.jpg", figura),
     Route(P + "/foto", foto, methods=["POST"]), Route(P + "/foto/{nome}", foto_una, methods=["GET", "DELETE"]),
     Route(P + "/risolvi", risolvi, methods=["POST"]), Route(P + "/ferma", ferma, methods=["POST"]),

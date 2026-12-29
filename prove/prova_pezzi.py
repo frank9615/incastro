@@ -1,18 +1,28 @@
-"""Misura il ritaglio dei pezzi su un tavolo simulato: quanti trovati e quanto è preciso il bordo.
+"""Misura il ritaglio dei pezzi: trovati, persi, doppi, attaccati male, inventati, e quanto è preciso il bordo.
 
-    python -m prove.prova_pezzi prova 1 8 20
+    python -m prove.prova_pezzi                                 tutto il ventaglio di tavoli (vedi scene.py)
+    python -m prove.prova_pezzi "legno chiaro" granito          solo queste scene
+    python -m prove.prova_pezzi --serie prova 1 8 20            alcune foto di una serie lunga
+    python -m prove.prova_pezzi --vere                          le foto vere: senza verità, solo quanti e quali avvisi
+
+    --salva a.json      tiene i numeri;   --prima a.json   li mette accanto a quelli di adesso
+    --viste cartella    disegna i contorni sulle foto: verde buono, giallo impreciso, rosso sbagliato, viola perso
 """
+import argparse
 import json
-import sys
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
 from scipy.spatial import cKDTree
 
-from incastro import pezzi
+from incastro import forma, lavoro, motore, pezzi, raccolta
 
 from .dati import CARTELLA, carica
+
+BRUTTO = 25         # millesimi di casella: oltre, un lato comincia a somigliare ad altri
+SFORMATO = 0.12     # lati: un incavo tappato o una sporgenza mangiata
 
 
 def distorci(p, k1, W=4032, H=3024):
@@ -40,49 +50,245 @@ def bordo_sagoma(sopra, sotto):
 def sagome_vere(P, V, k, quale="Hs"):
     """Contorno vero della faccia di sopra (Hs) o di sotto (H0) di ogni pezzo, nella foto k."""
     Hs, xy, ang = np.array(V["camere"][k][quale]), np.array(V["xy"]), np.array(V["ang"])
+    quali, rov = V.get("quali", range(len(xy))), V.get("rovescio", [False] * len(xy))
+    dim, scala = V.get("dim", (4032, 3024)), V.get("scala", 1.0)
     out = []
     for p in range(len(xy)):
-        c = P.contorni[p]
-        q = (c - c.mean(0)) / P.px_mm
+        c = P.contorni[quali[p]]
+        q = (c - c.mean(0)) / P.px_mm * (-1 if rov[p] else 1, 1)
         co, si = np.cos(ang[p]), np.sin(ang[p])
         m = np.stack([q[:, 0] * co - q[:, 1] * si + xy[p][0], q[:, 0] * si + q[:, 1] * co + xy[p][1], np.ones(len(q))])
         f = Hs @ m
-        out.append(distorci((f[:2] / f[2]).T, V["camere"][k]["k1"]))
+        v = distorci((f[:2] / f[2]).T, V["camere"][k]["k1"], *dim)
+        out.append(v if scala == 1 else (v + 0.5) * scala - 0.5)
     return out
 
 
-if __name__ == "__main__":
-    cart = CARTELLA / "tavoli" / sys.argv[1]
-    V = json.loads((cart / "verita.json").read_text())
+def _apri(file: Path) -> np.ndarray:
+    """La foto come la vede l'app, ridotta se è enorme."""
+    from incastro.progetto import FOTO_MASSIMA, apri_immagine
+    im, _ = apri_immagine(file.read_bytes(), FOTO_MASSIMA)
+    return np.asarray(im)[..., ::-1].copy()
+
+
+def misura(voce: tuple) -> dict:
+    """Una foto contro la verità. `voce`: (nome, file, verità, indice della foto, cartella per i disegni)."""
+    nome, file, verita, k, viste = voce
+    V = json.loads(Path(verita).read_text())
     P = carica(V["set"])
-    for k in map(int, sys.argv[2:]):
-        im = cv2.imread(str(cart / f"foto_{k:02d}.jpg"))
-        t = time.time()
-        T, tav = pezzi.trova(im)
-        t = time.time() - t
-        veri, sotto = sagome_vere(P, V, k - 1), sagome_vere(P, V, k - 1, "H0")
-        centri = np.array([c.mean(0) for c in veri])
-        dentro = [p for p, c in enumerate(veri) if c.min() > 6 and c[:, 0].max() < 4026 and c[:, 1].max() < 3018]
-        interi = [x for x in T if not x.bordo_foto]
-        A = cKDTree(np.array([x.centro for x in interi]))
-        d, i = A.query(centri[dentro])
-        lato = np.sqrt(np.median([x.area for x in interi]))
-        presi = d < 0.25 * lato
-        err = []
-        for p, j, ok in zip(dentro, i, presi, strict=True):
-            if ok:
-                e, _ = cKDTree(bordo_sagoma(veri[p], sotto[p])).query(interi[j].contorno)
-                err.append((np.quantile(e, 0.5), np.quantile(e, 0.95), p))
-        err = np.array(err)
-        print(f"foto {k}: {t:.1f}s  veri interi {len(dentro)}  presi {presi.sum()}  in più {len(interi) - presi.sum()}  "
-              f"attaccati {sum(x.attaccato for x in interi)}  bordo: mediana {np.median(err[:, 0]):.2f}px  95% {np.median(err[:, 1]):.2f}px  "
-              f"brutti {(err[:, 1] > 3).sum()}  tavolo {tav.quota:.0%} contrasto {np.median([x.contrasto for x in interi]):.2f}")
-        v = im.copy()
-        for x in T:
-            col = (0, 140, 255) if x.bordo_foto else ((0, 0, 255) if x.attaccato else (0, 255, 0))
-            cv2.polylines(v, [np.round(x.contorno * 8).astype(np.int32)], True, col, 3, cv2.LINE_AA, 3)
-        for p in np.array(dentro)[~presi]:
-            cv2.circle(v, tuple(int(q) for q in centri[p]), 90, (255, 0, 255), 12)
-        for e in err[err[:, 1] > 3]:
-            cv2.circle(v, tuple(int(q) for q in centri[int(e[2])]), 130, (0, 255, 255), 10)
-        cv2.imwrite(str(cart / f"vista_{k:02d}.jpg"), cv2.resize(v, None, fx=0.45, fy=0.45, interpolation=cv2.INTER_AREA))
+    im = _apri(Path(file))
+    h, w = im.shape[:2]
+    rid = w / (V.get("dim", (4032, 3024))[0] * V.get("scala", 1.0))
+    V["scala"] = V.get("scala", 1.0) * rid
+    t0 = time.time()
+    T, tav = pezzi.trova(im)
+    secondi = time.time() - t0
+    veri, sotto = sagome_vere(P, V, k), sagome_vere(P, V, k, "H0")
+    n = len(veri)
+    casella = float(np.sqrt(np.median([abs(forma.area(c)) for c in veri])))
+    gruppi, rov = np.array(V.get("gruppi", [-1] * n)), np.array(V.get("rovescio", [False] * n))
+    quali = V.get("quali", range(n))
+    dentro = np.array([c.min() > 6 and c[:, 0].max() < w - 7 and c[:, 1].max() < h - 7 for c in veri])
+    # chi copre chi, su una copia ridotta
+    s = min(1.0, 45 / casella)
+    mappa = np.zeros((int(h * s) + 2, int(w * s) + 2), np.int32)
+    aree = np.zeros(n)
+    for p in range(n):
+        for c in (sotto[p], (sotto[p] + veri[p]) / 2, veri[p]):
+            cv2.fillPoly(mappa, [np.round(c * s * 16).astype(np.int32)], p + 1, cv2.LINE_8, 4)
+    conta = np.bincount(mappa.ravel(), minlength=n + 1)
+    aree = conta[1:]
+    di_chi, colori = np.full(n, -1), []
+    r = {"nome": nome, "s": round(secondi, 1), "veri": int((dentro & (gruppi < 0) & ~rov).sum()), "doppi": 0, "male": 0,
+         "male_detti": 0, "inventati": 0, "inventati_detti": 0, "rovesci": int((dentro & rov).sum()), "rovesci_detti": 0,
+         "rovesci_falsi": 0, "uniti": int((gruppi >= 0).sum()), "uniti_detti": 0}
+    for i, x in enumerate(T):
+        m = np.zeros_like(mappa, np.uint8)
+        cv2.fillPoly(m, [np.round(x.contorno * s * 16).astype(np.int32)], 1, cv2.LINE_8, 4)
+        c = np.bincount(mappa[m > 0], minlength=n + 1)
+        p = int(c[1:].argmax())
+        colori.append((0, 200, 0))
+        if x.bordo_foto:
+            colori[i] = (255, 160, 0)
+            continue
+        detto = bool(getattr(x, "dubbio", ""))
+        if c[1:].sum() < 0.3 * m.sum():
+            r["inventati_detti" if detto else "inventati"] += 1
+            colori[i] = (0, 0, 255)
+        elif c[p + 1] / (m.sum() + aree[p] - c[p + 1]) < 0.8:
+            colori[i] = (0, 0, 255)
+            if dentro[p] or gruppi[p] >= 0:
+                r["uniti_detti" if gruppi[p] >= 0 and (detto or x.attaccato) else "male_detti" if detto else "male"] += 1
+        elif di_chi[p] >= 0:
+            r["doppi"] += 1
+            colori[i] = (0, 0, 255)
+        else:
+            di_chi[p] = i
+            if rov[p] and dentro[p]:
+                r["rovesci_detti"] += bool(getattr(x, "rovescio", False))
+            elif getattr(x, "rovescio", False):
+                r["rovesci_falsi"] += 1
+    buoni = np.nonzero(dentro & (gruppi < 0) & ~rov & (di_chi >= 0))[0]
+    r["presi"], r["persi"] = len(buoni), r["veri"] - len(buoni)
+    r["trovati"] = sum(not x.bordo_foto for x in T)
+    r["attaccati"] = sum(x.attaccato for x in T if not x.bordo_foto)
+    r["detti"] = sum(bool(getattr(T[di_chi[p]], "dubbio", "")) for p in buoni)
+    # il bordo della sagoma, nei due versi: così conta anche una sporgenza mangiata
+    err = np.zeros((len(buoni), 3))
+    for j, p in enumerate(buoni):
+        B = bordo_sagoma(veri[p], sotto[p])[::3]
+        c = T[di_chi[p]].contorno
+        a, b = cKDTree(B).query(c)[0], cKDTree(c).query(B)[0]
+        e = np.concatenate([a, b])
+        err[j] = np.median(e), np.quantile(e, 0.95), max(np.quantile(a, 0.985), np.quantile(b, 0.985)) / casella
+        if err[j, 2] > SFORMATO:
+            colori[di_chi[p]] = (0, 0, 255)
+    r["bordo"] = [round(float(x), 2) for x in np.median(err[:, :2], 0)] if len(err) else [0, 0]
+    r["sformati"] = int((err[:, 2] > SFORMATO).sum())
+    r["casella"] = round(casella)
+    # la faccia stampata, tolto lo spessore: è quella che poi si confronta coi vicini
+    from .prova_faccia import con_segno
+    sporge = {p: sotto[p].mean(0) - veri[p].mean(0) for p in buoni}
+    larghi = sorted(buoni, key=lambda p: -np.hypot(*sporge[p]))[:24]
+    if larghi and np.hypot(*sporge[larghi[0]]) > 3:
+        pezzi.impara_cartone(im, tav, [(T[di_chi[p]].contorno, sporge[p]) for p in larghi])
+    resti, giuste, zitti = [], 0, 0
+    for j, p in enumerate(buoni):
+        x = T[di_chi[p]]
+        if j < 60:
+            c, _ = pezzi.faccia(im, x.contorno, sporge[p], tav)
+            e = con_segno(c, veri[p]) / casella * 1000
+            e = np.abs(e - np.median(e))
+            f, v = forma.analizza(c), P.forme[quali[p]].tipi
+            ok = f is not None and any((np.roll(f.tipi, g) == v).all() for g in range(4))
+            resti.append((e.mean(), np.quantile(e, 0.95)))
+            giuste += ok
+            brutto = resti[-1][1] > BRUTTO or not ok
+            if brutto:
+                colori[di_chi[p]] = (0, 220, 255)
+                zitti += not getattr(x, "dubbio", "")
+    resti = np.array(resti).reshape(-1, 2)
+    r["provati"] = len(resti)
+    r["faccia"] = [round(float(x), 1) for x in np.median(resti, 0)] if len(resti) else [0, 0]
+    r["brutti"] = int((resti[:, 1] > BRUTTO).sum())
+    r["forme"] = int(giuste)
+    r["zitti"] = int(zitti)         # imprecisi o letti male senza che il ritaglio se ne accorga
+    a = raccolta.Analisi(T, tav, (np.zeros((0, 2)), np.zeros((0, 128), np.float32)), _lato(T), _nitidezza(T))
+    r["avviso"] = motore.giudizio(a, {"larghezza": w, "altezza": h})["avviso"]
+    r["contrasto"] = round(float(np.median([x.contrasto for x in T])), 2) if T else 0
+    if viste:
+        persi = [veri[p] for p in np.nonzero(dentro & (gruppi < 0) & ~rov & (di_chi < 0))[0]]
+        disegna(im, T, colori, persi, Path(viste) / f"{nome}.jpg")
+    return r
+
+
+def _lato(T: list) -> float:
+    interi = [x.area for x in T if not x.bordo_foto]
+    return float(np.sqrt(np.median(interi))) if interi else 0.0
+
+
+def _nitidezza(T: list) -> float:
+    interi = [x.nitidezza for x in T if not x.bordo_foto]
+    return float(np.median(interi)) if interi else 0.0
+
+
+def disegna(im: np.ndarray, T: list, colori: list, persi: list, file: Path, lato: int = 2000) -> None:
+    v = im.copy()
+    spesso = max(2, round(max(v.shape) / 1300))
+    for c in persi:
+        cv2.polylines(v, [np.round(c * 8).astype(np.int32)], True, (255, 0, 255), spesso * 2, cv2.LINE_AA, 3)
+    for x, col in zip(T, colori, strict=True):
+        cv2.polylines(v, [np.round(x.contorno * 8).astype(np.int32)], True, col, spesso, cv2.LINE_AA, 3)
+        testo = ("R" if getattr(x, "rovescio", False) else "") + ("?" if getattr(x, "dubbio", "") else "") + ("+" if x.attaccato else "")
+        if testo:
+            cv2.putText(v, testo, tuple(int(a) for a in x.centro - (20, -15)), 0, 1.6 * spesso / 3, (0, 0, 255), spesso + 1)
+    v = cv2.resize(v, None, fx=lato / max(v.shape), fy=lato / max(v.shape), interpolation=cv2.INTER_AREA)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imencode(".jpg", v, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tofile(str(file))
+
+
+def vera(voce: tuple) -> dict:
+    """Una foto vera: non si sa la risposta, si conta e si guarda."""
+    file, viste = voce
+    im = _apri(Path(file))
+    t0 = time.time()
+    T, tav = pezzi.trova(im)
+    t = time.time() - t0
+    a = raccolta.Analisi(T, tav, (np.zeros((0, 2)), np.zeros((0, 128), np.float32)), _lato(T), _nitidezza(T))
+    if viste:
+        colori = [(255, 160, 0) if x.bordo_foto else (0, 200, 0) for x in T]
+        disegna(im, T, colori, [], Path(viste) / f"{Path(file).stem}.jpg")
+    interi = [x for x in T if not x.bordo_foto]
+    return {"nome": Path(file).stem, "s": round(t, 1), "pezzi": len(interi), "attaccati": sum(x.attaccato for x in interi),
+            "dubbi": sum(bool(getattr(x, "dubbio", "")) for x in interi),
+            "rovesci": sum(bool(getattr(x, "rovescio", False)) for x in interi), "lato": round(a.lato),
+            "contrasto": round(float(np.median([x.contrasto for x in T])), 2) if T else 0,
+            "nitidezza": round(a.nitidezza, 2), "avviso": motore.giudizio(a, {"larghezza": im.shape[1], "altezza": im.shape[0]})["avviso"]}
+
+
+COLONNE = (("veri", "veri"), ("presi", "presi"), ("persi", "persi"), ("doppi", "doppi"), ("male", "male"), ("inv.", "inventati"),
+           ("sform.", "sformati"), ("forme", "forme"), ("brutti", "brutti"), ("zitti", "zitti"), ("dubbi", "detti"))
+
+
+def riga(r: dict, prima: dict | None = None) -> str:
+    def voce(c):
+        a = str(r[c])
+        return f"{a}" if prima is None or prima.get(c) == r[c] else f"{prima.get(c)}>{a}"
+
+    testo = f"{r['nome'][:30]:30s}" + "".join(f"{voce(c):>8s}" for _, c in COLONNE)
+    testo += f"  {r['bordo'][0]:4.2f}/{r['bordo'][1]:4.2f}px  {r['faccia'][0]:4.1f}/{r['faccia'][1]:4.1f}‰"
+    if prima:
+        testo += f" (era {prima['faccia'][0]:.1f}/{prima['faccia'][1]:.1f})"
+    testo += f"  {r['s']:4.1f}s"
+    if r["rovesci"] or r["rovesci_falsi"]:
+        testo += f"  rovesci {r['rovesci_detti']}/{r['rovesci']} falsi {r['rovesci_falsi']}"
+    if r["uniti"]:
+        testo += f"  gruppi uniti detti {r['uniti_detti']}"
+    return testo + (f"  «{r['avviso']}»" if r["avviso"] else "")
+
+
+def main():
+    from .scene import SCENE, VENTAGLIO
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("nomi", nargs="*")
+    a.add_argument("--serie", action="store_true")
+    a.add_argument("--vere", action="store_true")
+    a.add_argument("--parte", help="2/3 = la seconda di tre parti")
+    a.add_argument("--salva")
+    a.add_argument("--prima")
+    a.add_argument("--viste")
+    o = a.parse_args()
+    if o.vere:
+        voci = [(str(f), o.viste) for f in sorted((CARTELLA / "foto-vere").glob("*.jpg"), key=lambda f: int(f.stem.split("_")[1]))
+                if not o.nomi or f.stem in o.nomi]
+    elif o.serie:
+        c = CARTELLA / "tavoli" / o.nomi[0]
+        voci = [(f"{o.nomi[0]} {k}", str(c / f"foto_{int(k):02d}.jpg"), str(c / "verita.json"), int(k) - 1, o.viste) for k in o.nomi[1:]]
+    else:
+        voci = [(n, str(VENTAGLIO / f"{n}.jpg"), str(VENTAGLIO / f"{n}.json"), 0, o.viste) for n in o.nomi or SCENE
+                if (VENTAGLIO / f"{n}.json").exists()]
+    if o.parte:
+        i, n = map(int, o.parte.split("/"))
+        voci = voci[i - 1::n]
+    prima = {r["nome"]: r for r in json.loads(Path(o.prima).read_text(encoding="utf8"))} if o.prima else {}
+    fatti = lavoro.mappa(vera if o.vere else misura, voci)
+    lavoro.chiudi()
+    if o.salva:
+        f = Path(o.salva)
+        vecchi = json.loads(f.read_text(encoding="utf8")) if f.exists() else []
+        nuovi = {r["nome"]: r for r in vecchi} | {r["nome"]: r for r in fatti}
+        f.write_text(json.dumps(list(nuovi.values()), ensure_ascii=False, indent=1), encoding="utf8")
+    if o.vere:
+        for r in fatti:
+            p = prima.get(r["nome"])
+            print("  ".join(f"{k} {v}" if not p or p.get(k) == v else f"{k} {p.get(k)}>{v}" for k, v in r.items()))
+        return
+    print(f"{'':30s}" + "".join(f"{t:>8s}" for t, _ in COLONNE) + "  bordo med/95    faccia med/95  tempo")
+    for r in fatti:
+        print(riga(r, prima.get(r["nome"])))
+    tot = {c: sum(r[c] for r in fatti) for _, c in COLONNE}
+    print(f"{'totale':30s}" + "".join(f"{tot[c]:8d}" for _, c in COLONNE) + f"  pezzi provati {sum(r['provati'] for r in fatti)}")
+
+
+if __name__ == "__main__":
+    main()

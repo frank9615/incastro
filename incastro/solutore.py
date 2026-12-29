@@ -609,19 +609,45 @@ class Solutore:
         """Se le due caselle si toccano lo scambio va contato coi due pezzi già al posto nuovo."""
         indice = np.full(self.N, -1)
         indice[piene] = np.arange(len(piene))
-        giri = np.arange(4)
         for d in (1, 2):
             a = piene[self.vicini[piene, d] >= 0]
             a = a[pezzo[self.vicini[a, d]] >= 0]
-            b = self.vicini[a, d]
-            if not len(a):
-                continue
-            p, q, i, j = pezzo[a], pezzo[b], indice[a], indice[b]
-            fra = self.S[4 * p + (d + giro[a]) % 4, 4 * q + (d + 2 + giro[b]) % 4]
-            adesso = ora[i] + ora[j] - fra
-            costo_a = self._costi_di(a, q, pezzo, giro) - self.fuori[q, None] - self.vuota
-            costo_b = self._costi_di(b, p, pezzo, giro) - self.fuori[p, None] - self.vuota
-            insieme = self.S[4 * q[:, None, None] + (d + giri[:, None]) % 4, 4 * p[:, None, None] + (d + 2 + giri) % 4]
-            poi = (costo_a[:, :, None] + costo_b[:, None, :] + insieme).reshape(len(a), -1).min(1)
-            poi = np.minimum(poi, np.minimum(np.minimum(costo_a.min(1), costo_b.min(1)), 0))
-            D[i, j] = D[j, i] = poi - adesso
+            if len(a):
+                b = self.vicini[a, d]
+                i, j = indice[a], indice[b]
+                insieme, uno_solo, fra = self._scambio(a, b, d, pezzo, giro)
+                D[i, j] = D[j, i] = np.minimum(np.minimum(insieme, uno_solo), 0) - (ora[i] + ora[j] - fra)
+
+    def _scambio(self, a: np.ndarray, b: np.ndarray, d: int, pezzo: np.ndarray, giro: np.ndarray) -> tuple:
+        """Coppie di caselle vicine, `b` in direzione `d` da `a`: quanto costa scambiarne i pezzi, quanto
+        spostarne uno solo buttando fuori l'altro, e quanto vale adesso l'incastro fra i due."""
+        p, q, giri = pezzo[a], pezzo[b], np.arange(4)
+        in_a = self._costi_di(a, q, pezzo, giro) - self.fuori[q, None] - self.vuota
+        in_b = self._costi_di(b, p, pezzo, giro) - self.fuori[p, None] - self.vuota
+        incastro = self.S[4 * q[:, None, None] + (d + giri[:, None]) % 4, 4 * p[:, None, None] + (d + 2 + giri) % 4]
+        insieme = (in_a[:, :, None] + in_b[:, None, :] + incastro).reshape(len(a), -1).min(1)
+        fra = self.S[4 * p + (d + giro[a]) % 4, 4 * q + (d + 2 + giro[b]) % 4]
+        return insieme, np.minimum(in_a.min(1), in_b.min(1)), fra
+
+    def perdite(self, c: int, pezzo: np.ndarray, giro: np.ndarray) -> np.ndarray:
+        """Per ogni pezzo: di quanto peggiora il totale a metterlo in questa casella. Chi c'era prima va al posto
+        che lui lascia, o resta fuori."""
+        netti = self._netti(np.arange(self.N), pezzo, giro)[0]
+        piene = np.nonzero(pezzo >= 0)[0]
+        ora = self._costi_di(piene, pezzo[piene], pezzo, giro)[np.arange(len(piene)), giro[piene]] \
+            - self.fuori[pezzo[piene]] - self.vuota
+        p = int(pezzo[c])
+        t = netti[c].copy()
+        t[pezzo[piene]] -= ora
+        if p < 0:
+            return t
+        mia = float(ora[piene == c][0])
+        t[pezzo[piene]] += np.minimum(netti[piene, p], 0)
+        t -= mia
+        for d in range(4):
+            v = int(self.vicini[c, d])
+            if v >= 0 and pezzo[v] >= 0:
+                insieme, _, fra = self._scambio(np.array([c]), np.array([v]), d, pezzo, giro)
+                t[pezzo[v]] = insieme[0] - (mia + ora[piene == v][0] - fra[0])
+        t[p] = 0
+        return t

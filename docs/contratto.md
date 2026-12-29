@@ -34,7 +34,7 @@ Chi la usa parla italiano, non è un tecnico e ha davanti un tavolo con mille pe
 
 | Parte | File |
 |---|---|
-| server | `server.py`, `rete.py`, `__main__.py` (e i ritocchi necessari a `motore.py`, `progetto.py`, `guida.py`) |
+| server | `server.py`, `difese.py`, `eventi.py`, `rete.py`, `__main__.py`, `lavoro.py` (e i ritocchi necessari a `motore.py`, `progetto.py`, `guida.py`) |
 | claude | `strumenti.py`, `aiutante.py`, `viste.py`, `claude.py`, `mcp.py` |
 | mappa | `web/mappa.js` |
 | ingresso | `web/inizio.js`, `web/fasi/figura.js`, `web/fasi/foto.js` e i CSS accanto |
@@ -44,7 +44,7 @@ Chi la usa parla italiano, non è un tecnico e ha davanti un tavolo con mille pe
 | conti | `forma.py`, `mosaico.py`, `raccolta.py`, `confronto.py`, `riferimento.py`, `solutore.py`, `soluzione.py`, `colore.py` |
 | test | `test/` |
 | pacchetto | `impacchetta/`, `README.md`, `stampa.py`, icona |
-| coordinamento | `web/index.html`, `web/app.js`, `web/ossatura.css`, `web/stile.css`, `web/nucleo.js`, `web/icone.js`, `docs/` |
+| coordinamento | `web/index.html`, `web/app.js`, `web/ossatura.css`, `web/stile.css`, `web/nucleo.js`, `web/icone.js`, `docs/`, `riconosci.py`, `esempio.py` |
 
 ## Numeri
 
@@ -65,18 +65,19 @@ Tutto sulla stessa origine. Ogni richiesta porta la chiave: cookie `incastro`, o
 
 | Metodo e percorso | Corpo | Risposta |
 |---|---|---|
-| `GET /api/stato` | | `{versione, puzzle: [Scheda], claude: {trovato, versione, accesso, abbonamento, errore, comando}, rete: Rete, impostazioni: {claude_da_solo}, telefoni: n}` |
+| `GET /api/stato` | | `{versione, puzzle: [Scheda], claude: {trovato, versione, accesso, abbonamento, errore, comando}, rete: Rete, impostazioni: {claude_da_solo}, telefoni: n, esempio: bool}` |
 | `POST /api/impostazioni` | `{claude_da_solo: bool}` | come `/api/stato` |
 | `POST /api/telefono` | `{acceso: bool, puzzle?}` | `Rete` (apre la porta sulla rete di casa solo quando serve: è lì che Windows chiede il permesso) |
 | `POST /api/puzzle` | `{nome?}` | `Puzzle` |
+| `POST /api/esempio` | `{}` | `Puzzle` nuovo con la figura e le foto del puzzle di esempio (404 se l'app non lo contiene: allora `stato.esempio` è no) |
 | `GET /api/puzzle/{id}` | | `Puzzle` |
 | `PATCH /api/puzzle/{id}` | `{nome}` | `Puzzle` |
 | `DELETE /api/puzzle/{id}` | | `{ok: true}` |
 | `POST /api/puzzle/{id}/figura` | i byte dell'immagine | `Puzzle` (parte da sola la lettura di Claude) |
 | `PUT /api/puzzle/{id}/figura` | `{angoli?, dichiarati?, righe?, colonne?}` | `Puzzle` |
 | `GET /api/puzzle/{id}/figura.jpg` | | l'immagine |
-| `POST /api/puzzle/{id}/foto` | i byte di una foto, intestazione `X-Nome` (codificata con encodeURIComponent) | `{foto: Foto}` |
-| `DELETE /api/puzzle/{id}/foto/{foto}` | | `Puzzle` |
+| `POST /api/puzzle/{id}/foto` | i byte di una foto, intestazione `X-Nome` (codificata con encodeURIComponent) | `{foto: Foto}`; 409 come sotto |
+| `DELETE /api/puzzle/{id}/foto/{foto}` | | `Puzzle`; a montaggio iniziato, come l'aggiunta, risponde 409 `{errore, conferma: true}` finché non si ripete con `?conferma=1` (i pezzi prendono numeri nuovi e il montaggio riparte da capo) |
 | `GET /api/puzzle/{id}/foto/{foto}.jpg`, `.mini.jpg` | | la foto, la miniatura |
 | `GET /api/puzzle/{id}/foto/{foto}.json` | | `{larghezza, altezza, pezzi: [{p: [x,y,...], tagliato, attaccato}]}` |
 | `POST /api/puzzle/{id}/risolvi` | `{}` | `Puzzle` |
@@ -87,12 +88,13 @@ Tutto sulla stessa origine. Ogni richiesta porta la chiave: cookie `incastro`, o
 | `GET /api/puzzle/{id}/anteprima.jpg` | | la figura in piccolo (900 punti): dopo la soluzione ha i tagli dei pezzi, a colori quelli già messi e spenti gli altri |
 | `GET /api/puzzle/{id}/pezzo/{numero}.png` | `?px=300` | il pezzo da solo, sfondo trasparente, girato come sul tavolo |
 | `GET /api/puzzle/{id}/tavolo.jpg` | | l'immagine unica intera (scaricamento) |
-| `GET /api/puzzle/{id}/mappa.pdf` | | la guida da stampare |
+| `GET /api/puzzle/{id}/mappa.pdf` | | la guida da stampare (scaricamento: il link va senza `target`, che dalla finestra aprirebbe il browser, dove la chiave non c'è) |
 | `POST /api/puzzle/{id}/montaggio` | `{azione, casella?, caselle?, modo?}` | `{puzzle: Puzzle, cambiate: [casella]}` |
 | `POST /api/puzzle/{id}/riconosci` | i byte di una foto nuova, di uno o più pezzi | `{larghezza, altezza, pezzi: [{p, c, n, s, casella, g}]}` (pochi secondi) |
 | `POST /api/puzzle/{id}/claude` | `{testo}` oppure `{compito: "scatola" \| "controllo"}` | `Puzzle` |
 | `POST /api/puzzle/{id}/claude/ferma` | `{}` | `Puzzle` |
 | `GET /api/eventi` | | flusso SSE |
+| `POST /api/finestra` | `{}` | `{finestra: bool}`: porta avanti la finestra. La usa una seconda copia dell'app, che poi si chiude |
 | `POST /mcp`, `POST /mcp/{id}` | MCP, `Authorization: Bearer` | strumenti per Claude, solo da questo computer |
 
 `riconosci` risponde a «che pezzo è?»: durante il montaggio i pezzi si spostano, e il numero vale solo per il posto in cui
@@ -124,14 +126,16 @@ Nel server: `riconosci.in_foto(puzzle, motore, dati) -> dict`.
   `stato`: `attesa`, `analisi`, `pronta`, `errore`. `avviso`: frase da mostrare, o null.
 - `raccolta`: `{stato, pezzi, bordo, gruppi, avvisi: {tagliato: 8, attaccato: 51}, larghezza, altezza, casella, versione, errore}`.
   `stato`: `in corso`, `pronta`, `errore`, `fermato`. Parte da sola 2,5 secondi dopo l'ultima foto.
-- `soluzione`: `{stato, righe, colonne, messi, sicuri, probabili, dubbi, vuote, avanzati, angoli, versione, errore}`.
+- `soluzione`: `{stato, righe, colonne, messi, sicuri, probabili, dubbi, vuote, avanzati, angoli, figura_riconosciuta,
+  versione, errore}`. `figura_riconosciuta` no: la figura non combacia coi pezzi e contano quasi solo gli incastri.
 - `montaggio`: `messi` e `saltati` sono caselle; `prossima` è la casella da fare adesso (null = finito);
   `seguenti` le 12 dopo quella.
 - `claude`: `stato` `fermo` o `al lavoro`; `compito` `scatola`, `controllo`, `chat` o null;
   `messaggi[]`: `{id, da: "tu" | "claude" | "app", testo, quando, azioni: [frasi brevi], pezzi: [numeri]}`.
 - `lavoro`: `{tipo: "foto" | "raccolta" | "soluzione", testo, quota: 0..1, iniziato}` o null.
 
-`Rete`: `{acceso, indirizzo, telefono, qr, avviso}`: `telefono` è l'indirizzo completo da aprire (`http://192.168.1.36:8377/t?k=...`),
+`Rete`: `{acceso, indirizzo, telefono, qr, avviso}`: `telefono` è l'indirizzo completo da aprire (`http://192.168.1.36:8377/t?k=...`, e in fondo
+`#/p/<id>` se si è detto quale puzzle),
 `qr` lo stesso come SVG, `avviso` una frase se qualcosa può impedire il collegamento (per esempio una VPN accesa).
 `claude.comando`: la riga da incollare in un terminale per dare il puzzle a una sessione qualsiasi di Claude Code;
 c'è solo nelle risposte a questo computer, mai al telefono.
@@ -197,6 +201,22 @@ def guida(puzzle: Puzzle, uscita: Path) -> None: ...        # scrive il PDF; Non
 
 # disegni.py (parte server)
 def anteprima(puzzle: Puzzle, lato: int = 900) -> bytes: ...
+
+# motore.py: due ganci. `finito` lo collega il server, `occhio` l'aiutante
+motore.finito(puzzle, tipo)                                 # un lavoro è finito bene: "foto", "raccolta", "soluzione"
+motore.occhio(puzzle, U) -> U                               # corregge i costi con quello che Claude ha visto
+
+# esempio.py (coordinamento): i file stanno in incastro/esempio/ e vanno anche nel pacchetto
+def disponibile() -> bool: ...
+def crea(archivio: Archivio) -> Puzzle: ...                 # come un puzzle appena fotografato: poi si analizza come gli altri
+```
+
+L'app si accende così (nelle prove la rete finta 127.0.0.2, se no Windows chiede il permesso all'utente):
+
+```python
+app = server.crea(cartella, indirizzo_rete="127.0.0.2", aiutante=Finto)     # tutto è in app.state.servizio; per TestClient
+with server.Server(app, porta=0) as s: ...                                  # in ascolto davvero: s.indirizzo, s.apertura
+# oppure:  INCASTRO_RETE=127.0.0.2 python -m incastro --senza-finestra --porta 8400 --cartella <cartella>
 ```
 
 `evento(tipo, dati)` si può chiamare da qualsiasi thread: ci pensa il server a portarlo alle pagine aperte.
@@ -243,17 +263,35 @@ import { Mappa } from '/web/mappa.js';
 const m = new Mappa(elemento, {
   larghezza, altezza,                       // punti del livello 0: sono le coordinate di tutto
   strati: [{ id: 'tavolo', url: (liv, x, y) => '...', livelli, tessera, opacita: 1 }],
+  etichetta: 'I pezzi sul tavolo',          // che cosa si vede, per chi usa un lettore di schermo
+  massimo: 4,                               // quanti punti di pagina può valere un punto dell'immagine
 });
 m.forme([{ id, p, c, testo }]);             // sagome cliccabili con etichetta (il numero) che appare quando c'è spazio
-m.aspetto(f => ({ bordo, spessore, riempi, testo, coloreTesto, sopra }));  // chiamata per ogni sagoma visibile; null = niente
+m.aspetto(f => ({ bordo, spessore, riempi, testo, coloreTesto, sopra }));  // null = niente
 m.ridisegna();                              // quando cambia quello da cui dipende `aspetto`
-m.opacita('figura', 0.4);
-m.maschera('montato', insiemeDiId | null);  // quello strato si vede solo dentro queste sagome
+m.opacita('figura', 0.4);                   // passa piano al valore nuovo; con `false` come terzo, subito
+m.maschera('montato', insiemeDiId | null);  // quello strato si vede solo dentro queste sagome (al massimo tre strati)
 m.velo(insiemeDiId | null, forza = 0.55);   // scurisce tutto tranne queste sagome
 m.inquadra({ ids: [12], margine: 1.5, anima: true });   // margine in "larghezze della sagoma"; { tutto: true } per tutto
-m.su('tocca', ({ id, x, y }) => {});        // id null se si tocca il vuoto; anche 'sopra' e 'vista'
+m.avvicina(1.6);                            // per i bottoni + e -: sotto 1 allontana
+m.bordi({ sopra, destra, sotto, sinistra });            // punti coperti da pannelli: si centra in quello che resta
+m.aggiorna({ id: 'montato', url });         // immagini nuove: le vecchie restano finché arrivano
+m.vista;                                    // { x, y, scala, larghezza, altezza }: dove si sta guardando
+m.schermo(x, y); m.punto(sx, sy);           // dal punto dell'immagine a quello della tela, e ritorno
+const smetti = m.su('tocca', ({ id, x, y, sx, sy }) => {});  // id null se si tocca il vuoto; anche 'sopra' e 'vista'
 m.distruggi();
 ```
 
-Trascinare sposta, rotella e pizzico ingrandiscono, doppio tocco avvicina, frecce e +/- da tastiera.
-Deve restare fluida con mille sagome, anche su un telefono di qualche anno fa.
+Trascinare sposta, rotella e pizzico ingrandiscono, doppio tocco avvicina, frecce e +/- da tastiera, 0 per
+vedere tutto, Invio per scegliere la sagoma al centro. Deve restare fluida con mille sagome, anche su un telefono
+di qualche anno fa.
+
+- `aspetto` si chiede per tutte le sagome dopo `forme`, `aspetto` e `ridisegna`, mai mentre ci si muove. I colori
+  sono quelli del CSS, anche `var(--segno)`. `testo` prende il posto di quello della sagoma, `false` lo toglie.
+  `sopra` disegna quella sagoma per ultima.
+- `spessore` è in punti di pagina e non cambia ingrandendo. Solo quando i pezzi sono molto piccoli (meno di 22 punti
+  di lato) i contorni si assottigliano, perché li coprirebbero: quelli con `sopra` restano interi.
+- `inquadra`, `velo` e `maschera` si possono chiamare anche prima di `forme`. L'inquadratura chiesta resta vera se la
+  finestra cambia misura, finché qualcuno non sposta la mappa.
+- Una foto intera, senza tessere: `{ id, url: () => '...', livelli: 1, tessera: Math.max(larghezza, altezza) }`.
+- `m.tetto` è quanta memoria si tengono le tessere, in byte: 220 MB sul computer, 100 dove si usa il dito.

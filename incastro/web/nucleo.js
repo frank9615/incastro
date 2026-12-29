@@ -100,7 +100,7 @@ export function avanzamento(quota = 0) {
 
 // --- parole --------------------------------------------------------------------------------------
 
-const _numeri = new Intl.NumberFormat('it-IT');
+const _numeri = new Intl.NumberFormat('it-IT', { useGrouping: 'always' });
 /** 1008 -> "1.008". I numeri dei pezzi invece si scrivono senza punto. */
 export const conta = (n) => _numeri.format(n ?? 0);
 /** plurale(1, 'pezzo', 'pezzi') -> "1 pezzo" */
@@ -221,6 +221,13 @@ export function apriEventi() {
       setTimeout(apriEventi, 2000);
     }
   };
+}
+
+/** Chiude il flusso; `apriEventi` lo riapre. Il telefono lo fa quando la pagina va in secondo piano: una linea
+ *  rimasta aperta mentre dorme sembra viva e non porta più niente. */
+export function chiudiEventi() {
+  _flusso?.close();
+  _flusso = null;
 }
 
 // --- avvisi e dialoghi ---------------------------------------------------------------------------

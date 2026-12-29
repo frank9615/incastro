@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import multiprocessing
 import os
+import subprocess
+import sys
 import threading
-from collections.abc import Callable, Iterable
-from concurrent.futures import ProcessPoolExecutor
+import time
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import CancelledError, ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
 
 _piscina: ProcessPoolExecutor | None = None
 _blocco = threading.Lock()
+_usi, _ultimo = 0, 0.0          # chi la sta usando adesso, e quando ha finito l'ultimo
 _UN_FILO = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 
 
@@ -27,16 +34,65 @@ def rilassa() -> None:
     """Priorità sotto il normale: gli altri programmi vengono prima."""
     try:
         import psutil
-        p = psutil.Process()
-        p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)
+        psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)
     except (ImportError, OSError):
         return      # si lavora lo stesso, solo senza riguardi
+
+
+@contextmanager
+def con_calma() -> Iterator[None]:
+    """Il processo dell'app a bassa priorità solo mentre fa conti: la finestra poi torna pronta come prima.
+    Fuori da Windows non si può tornare indietro, e allora resta com'è."""
+    if os.name != "nt":
+        yield
+        return
+    import psutil
+    p = psutil.Process()
+    prima = p.nice()
+    rilassa()
+    try:
+        yield
+    finally:
+        p.nice(prima)
+
+
+_caffe: subprocess.Popen | None = None
+
+
+def tieni_sveglio(si: bool) -> None:
+    """Il computer non si addormenta da solo a metà di un conto, né mentre si monta guardando il telefono.
+    Da chiamare sempre dallo stesso thread: è a lui che Windows lega la richiesta."""
+    global _caffe
+    if os.name == "nt":
+        import ctypes
+        continua, sistema = 0x80000000, 0x00000001      # lo schermo invece può spegnersi
+        ctypes.windll.kernel32.SetThreadExecutionState(continua | (sistema if si else 0))
+    elif sys.platform == "darwin" and si != (_caffe is not None):
+        if si:
+            _caffe = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+        else:
+            _caffe.terminate()
+            _caffe.wait()
+            _caffe = None
+
+
+class Chiuso(RuntimeError):
+    """I processi sono stati fermati apposta: chi aspettava un conto deve smettere anche lui."""
+
+
+def _segui_il_padre() -> None:
+    """Se l'app sparisce di colpo questo processo se ne accorge e finisce, invece di restare acceso da solo."""
+    padre = multiprocessing.parent_process()
+    if padre is not None:
+        padre.join()
+        os._exit(1)
 
 
 def _inizio() -> None:
     import cv2
     cv2.setNumThreads(1)
     rilassa()
+    threading.Thread(target=_segui_il_padre, daemon=True).start()
 
 
 def _apri() -> ProcessPoolExecutor:
@@ -47,10 +103,11 @@ def _apri() -> ProcessPoolExecutor:
             os.environ.update(dict.fromkeys(_UN_FILO, "1"))  # ogni processo usa un solo filo
             try:
                 n = quanti()
-                _piscina = ProcessPoolExecutor(n, initializer=_inizio)
-                _piscina.submit(int).result()  # fa partire i processi mentre l'ambiente è quello giusto
+                nuova = ProcessPoolExecutor(n, initializer=_inizio)
+                nuova.submit(int).result()  # fa partire i processi mentre l'ambiente è quello giusto
                 for _ in range(n):
-                    _piscina.submit(int)
+                    nuova.submit(int)
+                _piscina = nuova
             finally:
                 for k, v in prima.items():
                     if v is None:
@@ -61,11 +118,22 @@ def _apri() -> ProcessPoolExecutor:
 
 
 def chiudi() -> None:
+    """Ferma i processi subito, anche a metà di un conto."""
     global _piscina
     with _blocco:
-        if _piscina is not None:
-            _piscina.shutdown(wait=False, cancel_futures=True)
-            _piscina = None
+        p, _piscina = _piscina, None
+        if p is not None:
+            p.chiusa = True
+            processi = list((p._processes or {}).values())
+            p.shutdown(wait=False, cancel_futures=True)
+            for q in processi:
+                q.terminate()
+
+
+def riposa(dopo: float = 60.0) -> None:
+    """Chiude i processi se nessuno li usa da un po': fermi tengono occupata la memoria delle ultime foto."""
+    if _piscina is not None and _usi == 0 and time.monotonic() - _ultimo > dopo:
+        chiudi()
 
 
 def mappa(f: Callable, argomenti: Iterable, avanza: Callable[[float], None] | None = None,
@@ -79,21 +147,34 @@ def mappa(f: Callable, argomenti: Iterable, avanza: Callable[[float], None] | No
             if avanza:
                 avanza((k + 1) / len(argomenti))
         return fatti
-    global _piscina
+    global _piscina, _usi, _ultimo
+    with _blocco:
+        _usi += 1
+    piscina, attese = None, []
     try:
-        attese = [_apri().submit(_gruppo, f, argomenti[i:i + insieme]) for i in range(0, len(argomenti), insieme)]
+        piscina = _apri()
+        attese = [piscina.submit(_gruppo, f, argomenti[i:i + insieme]) for i in range(0, len(argomenti), insieme)]
         fatti = []
         for k, a in enumerate(attese):
             fatti += a.result()
             if avanza:
                 avanza((k + 1) / len(attese))
         return fatti
-    except Exception as e:
-        if type(e).__name__ != "BrokenProcessPool":
+    except (BrokenProcessPool, CancelledError, RuntimeError) as e:
+        if getattr(piscina, "chiusa", False):
+            raise Chiuso("conti fermati") from e
+        if not isinstance(e, BrokenProcessPool):
             raise
         with _blocco:
-            _piscina = None  # un processo è morto (memoria finita?): si finisce qui, più piano
+            if _piscina is piscina:
+                _piscina = None  # un processo è morto (memoria finita?): si finisce qui, più piano
         return [f(a) for a in argomenti]
+    finally:
+        for a in attese:    # se si esce prima della fine (fermato, errore) il resto non serve più a nessuno
+            a.cancel()
+        with _blocco:
+            _usi -= 1
+            _ultimo = time.monotonic()
 
 
 def _gruppo(f: Callable, argomenti: list) -> list:

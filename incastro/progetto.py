@@ -5,12 +5,10 @@ from __future__ import annotations
 import copy
 import io
 import json
-import os
 import pickle
 import re
 import secrets
 import shutil
-import sys
 import threading
 import time
 from pathlib import Path
@@ -19,6 +17,8 @@ from typing import Any
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
+
+from . import casa
 
 try:
     import pillow_heif
@@ -35,17 +35,6 @@ ELIMINATO = "eliminato"         # segna una cartella da finire di cancellare
 
 class FotoIllegibile(ValueError):
     pass
-
-
-def casa() -> Path:
-    """Dove stanno i puzzle: nella cartella dati dell'utente, fuori dai documenti."""
-    if os.environ.get("INCASTRO_CASA"):
-        return Path(os.environ["INCASTRO_CASA"])
-    if sys.platform == "win32":
-        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Incastro"
-    if sys.platform == "darwin":
-        return Path.home() / "Library/Application Support/Incastro"
-    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "incastro"
 
 
 def _json(dati: Any) -> Any:
@@ -117,6 +106,8 @@ def apri_immagine(dati: bytes | Path, massimo: float) -> tuple[Image.Image, dict
             if s <= 0.5:        # i JPEG enormi si aprono già a metà: un quarto della memoria
                 im.draft("RGB", (int(im.width * s) + 1, int(im.height * s) + 1))
             im = ImageOps.exif_transpose(im)
+            if im.mode.startswith("I;16"):      # grigio a 16 bit: convertito così com'è verrebbe tutto bianco
+                im = im.point(lambda v: v / 257).convert("L")
             if im.mode in ("RGBA", "LA", "P"):
                 im = im.convert("RGBA")
                 sotto = Image.new("RGBA", im.size, (255, 255, 255, 255))
@@ -220,7 +211,7 @@ class Puzzle:
     def pulisci(self) -> None:
         """Via i file rimasti a metà e quelli delle foto tolte mentre qualcuno le leggeva."""
         ci_sono = {f["id"] for f in self.dati["foto"]}
-        for f in [*self.cartella.glob("*.tmp"), *self.cartella.glob("*.parte"), *self.cartella.glob("*.nuovo"),
+        for f in [*(f for nome in ("*.tmp", "*.parte", "*.nuovo", "*.vecchio-*") for f in self.cartella.glob(nome)),
                   *(f for f in self.cartella.glob("foto/*") if f.name.split(".")[0] not in ci_sono)]:
             butta(f)
 
@@ -239,7 +230,7 @@ class Archivio:
         for f in self.cartella.glob("*/puzzle.json"):
             try:
                 fuori.append(self.apri(f.parent.name))
-            except (KeyError, ValueError, OSError):
+            except (KeyError, ValueError, TypeError, OSError):
                 continue        # una cartella rovinata non deve nascondere le altre
         return sorted(fuori, key=lambda p: -p.dati.get("aggiornato", 0))
 
