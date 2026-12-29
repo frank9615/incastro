@@ -52,6 +52,10 @@ a = Analysis(
 VIA = re.compile(r"opencv_videoio|pywebview-android|\.dist-info[\\/](direct_url\.json|RECORD|INSTALLER|REQUESTED|uv_)")
 a.binaries = [x for x in a.binaries if not VIA.search(x[0])]
 a.datas = [x for x in a.datas if not VIA.search(x[0])]
+if MAC:
+    sys.path.insert(0, str(RADICE / "impacchetta" / "mac"))
+    from binari import macos_minimo, senza_filmati
+    a.binaries, a.datas = (senza_filmati(voci, Path(workpath)) for voci in (a.binaries, a.datas))
 
 informazioni = None
 if WINDOWS:
@@ -75,7 +79,9 @@ if MAC:
                  bundle_identifier="it.diluxon.incastro", info_plist={
                      "CFBundleDisplayName": "Incastro",
                      "CFBundleDevelopmentRegion": "it",
-                     "LSMinimumSystemVersion": "12.0",
+                     "CFBundleVersion": VERSIONE,
+                     "LSApplicationCategoryType": "public.app-category.entertainment",
+                     "LSMinimumSystemVersion": macos_minimo([x[1] for x in a.binaries if x[2] != "SYMLINK"]),
                      "NSHighResolutionCapable": True,
                      "NSLocalNetworkUsageDescription":
                          "Serve a collegare il telefono con cui fotografi e monti il puzzle.",
