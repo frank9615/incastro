@@ -1,0 +1,680 @@
+/* Il montaggio: due viste scure affiancate, il tavolo e il puzzle; sotto, sul cartone, il pezzo di adesso con
+   le risposte, e in fondo i prossimi. Le misure seguono lo spazio che c'è, non la finestra: il pannello di
+   Claude può essere aperto. Il ritratto e il tavolo in piccolo sono in soluzione.css. */
+
+.s-montaggio {
+  position: relative;
+  container: montaggio / size;
+}
+
+.s-montaggio .officina {
+  --banda: clamp(176px, 29cqh, 300px);
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto auto;
+  height: 100%;
+}
+
+/* Le due viste ----------------------------------------------------------------------------------- */
+
+.s-montaggio .viste {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2px;
+  min-height: 0;
+  background: #0f1417;
+  color: var(--su-tavolo);
+}
+
+.s-montaggio .vista {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--tavolo);
+  user-select: none;
+}
+
+.s-montaggio .vista > .quadro {
+  flex: 1;
+}
+
+.s-montaggio .cartiglio {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 78px;
+  padding: 8px 12px 8px 8px;
+  background: #1c2428;
+}
+
+.s-montaggio .foto > .cartiglio {
+  padding-left: 20px;
+}
+
+.s-montaggio .mini {
+  flex: none;
+  max-width: 92px;
+}
+
+.s-montaggio .mini .tavoletta {
+  width: auto;
+  height: 62px;
+  overflow: visible;
+}
+
+.s-montaggio .mini canvas {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--stretto);
+}
+
+.s-montaggio .puzzle .mini canvas:first-of-type {
+  opacity: 0.35;
+}
+
+.s-montaggio .mini .mira {
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-width: 3px;
+}
+
+.s-montaggio .cartiglio p {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+.s-montaggio .cartiglio span {
+  display: block;
+  color: var(--su-tavolo-piano);
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.s-montaggio .cartiglio strong {
+  display: block;
+  font-size: clamp(20px, 2.5cqw, 32px);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+.s-montaggio .vista .quadro,
+.s-montaggio .vista .mappa {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* A che punto siamo -------------------------------------------------------------------------------- */
+
+.s-montaggio .progresso {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 7px 10px 7px 20px;
+  border-bottom: 1px solid var(--cartone-scuro);
+  background: var(--carta);
+  white-space: nowrap;
+}
+
+.s-montaggio .quanti strong {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.s-montaggio .quanti span {
+  color: var(--grafite);
+}
+
+.s-montaggio .progresso .avanzamento {
+  flex: 1 1 60px;
+  height: 8px;
+  border-radius: 4px;
+}
+
+.s-montaggio .meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 13em;
+  color: var(--grafite);
+}
+
+.s-montaggio .meta.festa {
+  color: var(--bene);
+  font-weight: 600;
+}
+
+/* Il pezzo di adesso ------------------------------------------------------------------------------- */
+
+.s-montaggio .adesso {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) clamp(290px, 30cqw, 380px);
+  align-items: center;
+  gap: 0 clamp(14px, 2cqw, 32px);
+  width: min(100%, 1240px);
+  height: var(--banda);
+  margin: 0 auto;
+  padding: 10px 20px 10px 12px;
+}
+
+.s-montaggio .adesso .ritratto {
+  width: calc(var(--banda) - 20px);
+}
+
+.s-montaggio .cifra {
+  display: block;
+  color: var(--penna);
+  font-size: clamp(92px, 19cqh, 190px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.045em;
+  line-height: 0.86;
+}
+
+.s-montaggio .fitto .cifra {
+  font-size: clamp(64px, 12cqh, 120px);
+}
+
+.s-montaggio .fitto .verso {
+  margin-top: 0.5em;
+}
+
+.s-montaggio .cifra.parola {
+  color: var(--grafite);
+  font-size: clamp(48px, 9cqh, 80px);
+  letter-spacing: -0.03em;
+}
+
+.s-montaggio .verso {
+  margin-top: 0.75em;
+  font-size: clamp(17px, 2.6cqh, 24px);
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.s-montaggio .segni {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+.s-montaggio .segni .stato {
+  font-size: 14px;
+}
+
+.s-montaggio .rimando {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--penna);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.s-montaggio .risposte {
+  display: grid;
+  gap: 8px;
+}
+
+.s-montaggio .risposte .due {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+}
+
+.s-montaggio .risposte .due .bottone {
+  min-height: clamp(42px, 6.4cqh, 60px);
+  padding-inline: 8px;
+  font-size: clamp(15px, 2.1cqh, 18px);
+}
+
+.s-montaggio .messo {
+  min-height: clamp(66px, 11.4cqh, 124px);
+  gap: 12px;
+  border-radius: var(--largo);
+  font-size: clamp(25px, 4cqh, 36px);
+  font-weight: 600;
+}
+
+.s-montaggio .messo small {
+  padding: 3px 7px;
+  border: 1px solid rgb(255 255 255 / 0.45);
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.s-montaggio .risposte > .quieto {
+  justify-self: center;
+  min-height: 30px;
+  padding-block: 3px;
+}
+
+/* mentre rifà i conti il pezzo respira e un filo corre */
+.s-montaggio .pensa .ritratto {
+  animation: s-montaggio-respira 1.4s ease-in-out infinite;
+}
+
+.s-montaggio .corre {
+  position: relative;
+  width: 180px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--cartone-scuro);
+  overflow: hidden;
+}
+
+.s-montaggio .corre::after {
+  content: "";
+  position: absolute;
+  inset: 0 60% 0 0;
+  border-radius: 3px;
+  background: var(--penna);
+  animation: s-montaggio-corre 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes s-montaggio-respira {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes s-montaggio-corre {
+  to {
+    transform: translateX(150%);
+  }
+}
+
+/* I prossimi, e il pezzo che si ha in mano --------------------------------------------------------- */
+
+.s-montaggio .poi {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--cartone-scuro);
+  background: var(--carta);
+  white-space: nowrap;
+}
+
+.s-montaggio .poi .fila {
+  flex-wrap: nowrap;
+}
+
+.s-montaggio .piccolo {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 0 0;
+  border: 0;
+  border-radius: var(--giusto);
+  background: none;
+  cursor: pointer;
+  transition: background var(--svelto);
+}
+
+.s-montaggio .piccolo:hover {
+  background: var(--cartone);
+}
+
+.s-montaggio .piccolo .ritratto {
+  width: 48px;
+  pointer-events: none;
+}
+
+.s-montaggio .piccolo .posto {
+  filter: drop-shadow(0 1px 1px rgb(24 36 43 / 0.4));
+}
+
+.s-montaggio .inmano label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--grafite);
+}
+
+.s-montaggio .inmano input {
+  width: 92px;
+  color: var(--penna);
+  font-weight: 700;
+}
+
+.s-montaggio .inmano input::placeholder {
+  color: var(--grafite);
+  font-weight: 400;
+}
+
+/* «Che pezzo è?»: la foto al posto del tavolo --------------------------------------------------------- */
+
+.s-montaggio .mano {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: var(--tavolo);
+}
+
+.s-montaggio .mano .quadro {
+  position: absolute;
+  inset: 0;
+}
+
+.s-montaggio .mano .al-centro {
+  background: rgb(28 36 41 / 0.84);
+}
+
+.s-montaggio .mano .al-centro p {
+  max-width: 38ch;
+}
+
+.s-montaggio .mano .al-centro > .icona {
+  width: 40px;
+  height: 40px;
+  color: var(--su-tavolo-piano);
+}
+
+.s-montaggio .mano .minuto {
+  color: var(--su-tavolo-piano);
+}
+
+.s-montaggio .attesa {
+  font-size: 42px;
+  animation: respira 1.6s ease-in-out infinite;
+}
+
+.s-montaggio .cartellini {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.s-montaggio .cartellini > div {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.s-montaggio .cartellini > .scelto {
+  z-index: 1;
+}
+
+.s-montaggio .cartellini .numero {
+  display: block;
+  padding: 1px 5px;
+  background: var(--cartone);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  font-size: 14px;
+  line-height: 1.25;
+  pointer-events: auto;
+}
+
+.s-montaggio .cartellini.larghi .numero {
+  padding: 2px 8px;
+  font-size: 17px;
+}
+
+.s-montaggio .cartellini .numero:hover {
+  background: var(--penna);
+}
+
+.s-montaggio .cartellini .ignoto {
+  background: var(--grafite);
+  color: #fff;
+}
+
+.s-montaggio .cartellini .incerto .numero::after {
+  content: "?";
+}
+
+.s-montaggio .cartellini .fatto {
+  opacity: 0.55;
+}
+
+.s-montaggio .cartellini .scelto .numero {
+  background: var(--segno);
+  color: var(--su-segno);
+}
+
+.s-montaggio .cartellini small {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  display: none;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgb(20 28 32 / 0.82);
+  color: #fff;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.s-montaggio .cartellini.larghi small:not(:empty),
+.s-montaggio .cartellini .scelto small:not(:empty) {
+  display: block;
+}
+
+.s-montaggio .riceve::after {
+  content: "Lascia qui la foto del pezzo";
+  position: absolute;
+  z-index: 3;
+  inset: 10px;
+  display: grid;
+  place-items: center;
+  border: 3px dashed var(--segno);
+  border-radius: var(--largo);
+  background: rgb(20 28 32 / 0.86);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+/* Più pezzi insieme: il puzzle prende tutto lo spazio ------------------------------------------------- */
+
+.s-montaggio .sceglie .viste {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.s-montaggio .sceglie :is(.vista.tavolo, .poi, .progresso),
+.s-montaggio .sceglie .cartiglio,
+.s-montaggio .sceglie .adesso:not(.scelti) {
+  display: none;
+}
+
+.s-montaggio .lazo {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.s-montaggio .telaio {
+  position: absolute;
+  border: 2px solid #fff;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.12);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+}
+
+.s-montaggio .scelti {
+  height: auto;
+  min-height: 132px;
+  padding: 18px 20px;
+}
+
+.s-montaggio .scelti .cifra {
+  min-width: 2.2ch;
+  font-size: 84px;
+}
+
+.s-montaggio .scelti .chi {
+  display: grid;
+  gap: 6px;
+}
+
+/* Finito ------------------------------------------------------------------------------------------------ */
+
+.s-montaggio .finito {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.s-montaggio .finito .viste {
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--tavolo);
+}
+
+.s-montaggio .finito > :not(.viste, .finale),
+.s-montaggio .finito .vista.tavolo,
+.s-montaggio .finito .cartiglio {
+  display: none;
+}
+
+.s-montaggio .finale {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: grid;
+  align-content: center;
+  gap: 18px;
+  width: min(420px, 38cqw);
+  padding: 24px 20px 24px clamp(20px, 4cqw, 56px);
+  color: var(--su-tavolo);
+  animation: sale 900ms 500ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+.s-montaggio .finale h1 {
+  font-size: clamp(52px, 8.4cqw, 104px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+}
+
+.s-montaggio .finale ul {
+  display: grid;
+  gap: 2px;
+  color: var(--su-tavolo-piano);
+  font-size: clamp(18px, 2.2cqw, 25px);
+  line-height: 1.35;
+}
+
+.s-montaggio .finale strong {
+  color: var(--su-tavolo);
+  font-weight: 600;
+}
+
+.s-montaggio .finale p {
+  color: var(--su-tavolo-piano);
+}
+
+.s-montaggio .finale .bottone {
+  background: var(--tavolo-alto);
+  border-color: transparent;
+  color: var(--su-tavolo);
+}
+
+.s-montaggio .finale .bottone:hover {
+  background: #3f4c53;
+}
+
+.s-montaggio .lama {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  mix-blend-mode: soft-light;
+}
+
+.s-montaggio .lama::after {
+  content: "";
+  position: absolute;
+  inset: -20% 0;
+  background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 0.95) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: s-montaggio-luce 2.6s 200ms cubic-bezier(0.45, 0.05, 0.3, 1) both;
+}
+
+@keyframes s-montaggio-luce {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Prima che ci sia qualcosa da montare ------------------------------------------------------------------- */
+
+.s-montaggio .manca {
+  position: relative;
+  height: 100%;
+  background: var(--tavolo);
+  color: var(--su-tavolo);
+}
+
+.s-montaggio .manca .icona {
+  width: 44px;
+  height: 44px;
+  color: var(--su-tavolo-piano);
+}
+
+.s-montaggio .manca .bottone .icona {
+  width: 1.25em;
+  height: 1.25em;
+}
+
+.s-montaggio .manca p {
+  max-width: 40ch;
+  color: var(--su-tavolo-piano);
+}
+
+/* Dove lo spazio è poco si stringe quello che si guarda meno ---------------------------------------------- */
+
+@container montaggio (max-width: 960px) {
+  .s-montaggio .inmano label span {
+    display: none;
+  }
+
+  .s-montaggio .progresso .meta {
+    font-size: 14px;
+  }
+}
+
+@container montaggio (max-height: 700px) {
+  .s-montaggio .cartiglio {
+    min-height: 64px;
+    padding-block: 5px;
+  }
+
+  .s-montaggio .mini .tavoletta {
+    height: 52px;
+  }
+}
+
+@container montaggio (min-height: 900px) {
+  .s-montaggio .cartiglio {
+    min-height: 98px;
+  }
+
+  .s-montaggio .mini {
+    max-width: 130px;
+  }
+
+  .s-montaggio .mini .tavoletta {
+    height: 80px;
+  }
+
+  .s-montaggio .piccolo .ritratto {
+    width: 58px;
+  }
+}
