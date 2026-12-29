@@ -1,7 +1,7 @@
 // La soluzione: da qui si fa risolvere il puzzle, si vedono i pezzi volare al loro posto e poi si guarda com'è
 // andata, un pezzo alla volta se serve.
 
-import { avanzamento, bottone, cambia, conferma, conta, guaio, h, icona, plurale, posto, scrivi } from '../nucleo.js';
+import { avanzamento, bottone, cambia, conferma, conta, guaio, h, icona, numeroPezzo, plurale, posto, scrivi } from '../nucleo.js';
 import { Mappa } from '../mappa.js';
 import { Palco, senzaMoto } from './volo.js';
 import { Ritratto, Tavoletta, colonna, comeGira, riga, ritagliaStrato, zona } from './pezzo.js';
@@ -440,7 +440,9 @@ export function monta(radice, ctx) {
   function cheCambia(n) {
     const { prima, altre } = novita;
     const primo = n === prima ? `Ho rifatto i conti: per me il ${prima} resta il migliore.` : n ? `Prima qui c’era il ${prima}.` : `Il ${prima} non è più qui, e un altro che ci stia bene non lo trovo.`;
-    return altre.size ? `${primo} ${altre.size === 1 ? 'Si è spostato anche un altro pezzo: ha' : `Si sono spostati anche altri ${altre.size} pezzi: hanno`} il contorno bianco.` : primo;
+    const qui = [...altre].map((k) => scena.caselle[k].n).filter(Boolean);
+    return [primo, qui.length === 1 ? ' È cambiato anche un altro posto, dove ora va il ' : qui.length > 1 && ` Sono cambiati anche altri ${qui.length} posti, dove ora vanno `,
+      qui.slice(0, 6).map((k) => [numeroPezzo(k, () => apri({ casella: scena.caselle.findIndex((c) => c.n === k) }, { porta: true })), ' ']), qui.length > 6 && `e altri ${qui.length - 6}`];
   }
 
   const claudePronto = () => ctx.stato?.claude?.trovato && ctx.stato.claude.accesso;

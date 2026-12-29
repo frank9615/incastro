@@ -248,10 +248,11 @@ export function monta(radice, ctx) {
       if (smontata) return;
       const ora = montato.caselle[casella].n, altre = r.cambiate.filter((k) => k !== casella && montato.caselle[k].n);
       accanto = { caselle: new Set(altre), numeri: new Set() };
-      const inPiu = !altre.length ? '' : altre.length === 1 ? ' Ha cambiato pezzo anche un altro posto: lo vedi in bianco.' : ` Hanno cambiato pezzo anche altri ${altre.length} posti: li vedi in bianco.`;
+      const inPiu = !altre.length ? '' : altre.length === 1 ? ' È cambiato anche un altro posto, dove ora va il ' : ` Sono cambiati anche altri ${altre.length} posti, dove ora vanno `;
       if (!ora) scelta = null;
       detto = ora === n ? { testo: 'Ho rifatto i conti, ma per me è ancora lui. Prova a girarlo.' }
-        : { testo: ora ? `Rimetti il ${n} dov’era e prova questo.${inPiu}` : `Rimetti il ${n} dov’era. Per quel posto non ho altri pezzi: andiamo avanti.${inPiu}` };
+        : { testo: ora ? `Rimetti il ${n} dov’era e prova questo.${inPiu}` : `Rimetti il ${n} dov’era. Per quel posto non ho altri pezzi: andiamo avanti.${inPiu}`,
+          numeri: altre.map((k) => montato.caselle[k].n), quanti: 4 };
     } catch (e) {
       scelta = null;
       guaio(e);
@@ -574,7 +575,7 @@ export function monta(radice, ctx) {
       vistoSegni = nuovi;
       const n = guardo && montato.caselle[c.prossima].n;
       cambia(segni, tono && h('span', { class: `stato ${tono[0]}` }, tono[1]), a.foto != null && a.n && a.casella != null && !a.messo && h('p', { class: 'detto' }, 'Il verso è rispetto alla foto.'), detto && !pensa && h('p', { class: 'detto' }, detto.testo,
-        detto.numeri?.slice(0, 10).map((k) => [numeroPezzo(k, (x) => guarda({ n: x })), ' ']), detto.numeri?.length > 10 && `e altri ${detto.numeri.length - 10}`),
+        detto.numeri?.slice(0, detto.quanti ?? 10).map((k) => [numeroPezzo(k, (x) => guarda({ n: x })), ' ']), detto.numeri?.length > (detto.quanti ?? 10) && `e altri ${detto.numeri.length - (detto.quanti ?? 10)}`),
         pensa && [corre, staFacendo],
         guardo && h('button', { type: 'button', class: 'rimando', onclick: () => guarda({ casella: c.prossima }) }, `Torna al ${n}, che viene prima`));
     }
