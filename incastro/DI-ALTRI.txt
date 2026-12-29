@@ -1,0 +1,34 @@
+Dentro Incastro c'è lavoro di altri. Le licenze delle librerie Python stanno nella cartella «licenze» del programma; qui
+c'è il resto.
+
+Carattere Rubik
+  Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
+  SIL Open Font License 1.1: il testo è in web/caratteri/OFL.txt
+
+Icone Phosphor (https://phosphoricons.com)
+  Copyright (c) 2023 Phosphor Icons, licenza MIT: il testo è qui sotto
+
+Forme dei pezzi con cui ha imparato la rete che li trova nelle foto (occhio.onnx)
+  Dalle scansioni di jigsawlutioner-cli (https://github.com/byWulf/jigsawlutioner-cli)
+  Copyright (c) 2022 Michael Wolf, licenza MIT: il testo è qui sotto
+
+Superfici dei tavoli con cui ha imparato la stessa rete
+  Da Poly Haven (https://polyhaven.com), CC0
+
+La figura del puzzle di esempio è inventata, disegnata al computer con Stable Diffusion XL.
+
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
