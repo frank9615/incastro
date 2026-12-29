@@ -75,9 +75,9 @@ def da_parte(nome: str, crea: Callable, *moduli: str | Callable):
 # --- dai tavoli ai pezzi -------------------------------------------------------------------------
 
 DISEGNATI = {       # tavoli che non ci sono già in incastro-prove/tavoli
-    "cinquecento": dict(insieme="test_ordered", sfondo="legno", foto=(4, 3), focale=26, seme=5),
-    "sparso": dict(insieme="deer", sfondo="legno", foto=(4, 3), focale=26, seme=7, sormonto=0.04),
-    "spostati": dict(insieme="deer", sfondo="legno-scuro", foto=(4, 3), focale=26, seme=8, sposta=(0.45, 60)),
+    "cinquecento": {"insieme": "test_ordered", "sfondo": "legno", "foto": (4, 3), "focale": 26, "seme": 5},
+    "sparso": {"insieme": "deer", "sfondo": "legno", "foto": (4, 3), "focale": 26, "seme": 7, "sormonto": 0.04},
+    "spostati": {"insieme": "deer", "sfondo": "legno-scuro", "foto": (4, 3), "focale": 26, "seme": 8, "sposta": (0.45, 60)},
 }
 
 
@@ -140,7 +140,7 @@ def _disegna_tavolo(uscita: Path, insieme: str, sfondo: str, foto: tuple[int, in
         im = tv.scatta(P, *disposizioni[d], piano, q, Hz, luce, np.random.default_rng(seme * 1000 + k), dati)
         pil = Image.fromarray(im[..., ::-1])
         exif = pil.getexif()
-        exif.get_ifd(0x8769)[0xA405] = int(round(focale))
+        exif.get_ifd(0x8769)[0xA405] = round(focale)
         pil.save(uscita / f"foto_{k + 1:02d}.jpg", quality=93, exif=exif)
 
     with ThreadPoolExecutor(3) as ex:
