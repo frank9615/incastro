@@ -165,7 +165,7 @@ export function monta(radice, ctx) {
       scrivi(stato, punto(p));
       scrivi(ora, quando(p.aggiornato).replace(/^./, (c) => c.toUpperCase()));
       scrivi(tasto, avanti(p));
-      const nuova = p.figura ? `/api/puzzle/${p.id}/anteprima.jpg?v=${p.aggiornato}` : '';
+      const nuova = p.figura || '';
       if (nuova === fonte) return;
       fonte = nuova;
       if (!nuova) img.remove();
