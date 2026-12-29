@@ -240,6 +240,7 @@ body.tel {
 
 .t-azioni > p {
   text-align: center;
+  text-wrap: balance;
   font-size: 15px;
 }
 
@@ -345,6 +346,7 @@ body.tel {
 .t-conto {
   grid-area: alto;
   display: grid;
+  align-content: start;
   gap: 3px;
   padding: 4px var(--dx) 14px var(--sx);
 }
@@ -921,7 +923,7 @@ body.tel {
 }
 
 .t-ordine .bottone {
-  min-height: 44px;
+  min-height: 48px;
 }
 
 .t-cerca {
@@ -1062,7 +1064,7 @@ body.tel {
 
 .t-pezzi .numero {
   min-width: 56px;
-  min-height: 44px;
+  min-height: 48px;
   border-radius: 9px;
   font-size: 18px;
 }
@@ -1288,5 +1290,33 @@ body.tel {
 
   .t-elenco .t-corpo {
     grid-area: 2 / 1 / -1 / -1;
+  }
+
+  /* il numero da una parte e i tasti dall'altra: in colonna finirebbero sotto lo schermo */
+  .tel dialog.dialogo:has(.t-cerca) {
+    max-width: 700px;
+  }
+
+  .tel dialog.dialogo:has(.t-cerca) > div {
+    padding-top: 16px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .t-cerca {
+    grid-template: "foglietto tasti" 1fr "foto tasti" auto / minmax(0, 1fr) minmax(0, 1.15fr);
+    column-gap: 22px;
+    margin-top: -46px;
+  }
+
+  .t-tastiera {
+    grid-area: tasti;
+  }
+
+  .t-foglietto {
+    padding-top: 40px;
+  }
+
+  .tel .t-tastiera .bottone {
+    min-height: 54px;
   }
 }
