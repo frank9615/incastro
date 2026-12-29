@@ -187,7 +187,7 @@ export class Tavoletta {
   constructor(scena, url, { larga = 304, etichetta = 'Il tavolo intero' } = {}) {
     Object.assign(this, { scena });
     this.segno = h('i', { class: 'mira', hidden: true });
-    this.e = h('div', { class: 'tavoletta', role: 'img', 'aria-label': etichetta, style: { 'aspect-ratio': `${scena.larghezza} / ${scena.altezza}` } }, this.segno);
+    this.e = h('div', { class: 'tavoletta', role: 'img', 'aria-label': etichetta, style: { 'aspect-ratio': `${scena.larghezza} / ${scena.altezza}`, '--forma': scena.larghezza / scena.altezza } }, this.segno);
     const serve = larga * Math.min(devicePixelRatio || 1, 2);
     let liv = scena.livelli - 1;
     while (liv > 0 && scena.larghezza / 2 ** liv < serve * 0.9) liv--;

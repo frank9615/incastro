@@ -27,6 +27,9 @@
 }
 
 .s-montaggio .vista {
+  --mini-largo: 84px;
+  --mini-alto: 60px;
+  container: vista / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -43,9 +46,9 @@
 .s-montaggio .cartiglio {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-height: 78px;
-  padding: 8px 12px 8px 8px;
+  padding: 8px 12px 8px 14px;
   background: #1c2428;
 }
 
@@ -53,14 +56,14 @@
   padding-left: 20px;
 }
 
+/* il segno sporge dalla cartina di dieci punti: servono d'aria prima delle parole */
 .s-montaggio .mini {
   flex: none;
-  max-width: 92px;
+  margin-right: 10px;
 }
 
 .s-montaggio .mini .tavoletta {
-  width: auto;
-  height: 62px;
+  width: min(var(--mini-largo), var(--mini-alto) * var(--forma));
   overflow: visible;
 }
 
@@ -96,7 +99,7 @@
 
 .s-montaggio .cartiglio strong {
   display: block;
-  font-size: clamp(20px, 2.5cqw, 32px);
+  font-size: clamp(19px, 4.7cqi, 32px);
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.18;
@@ -656,8 +659,9 @@
     padding-block: 5px;
   }
 
-  .s-montaggio .mini .tavoletta {
-    height: 52px;
+  .s-montaggio .vista {
+    --mini-largo: 72px;
+    --mini-alto: 50px;
   }
 }
 
@@ -666,12 +670,9 @@
     min-height: 98px;
   }
 
-  .s-montaggio .mini {
-    max-width: 130px;
-  }
-
-  .s-montaggio .mini .tavoletta {
-    height: 80px;
+  .s-montaggio .vista {
+    --mini-largo: 122px;
+    --mini-alto: 80px;
   }
 
   .s-montaggio .piccolo .ritratto {
