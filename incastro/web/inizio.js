@@ -14,6 +14,11 @@ const PASSAGGI = [
     'Ti mostro quale pezzo prendere, dove va e come girarlo. Se uno non entra me lo dici e rifaccio i conti.'],
 ];
 
+// come si apre il terminale, sul computer da cui si guarda
+const TERMINALE = /mac/i.test(navigator.platform)
+  ? ['Apri il Terminale del Mac', '(tasto Comando e spazio, scrivi «terminale», Invio)']
+  : ['Apri il terminale di Windows', '(tasto Windows, scrivi «terminale», Invio)'];
+
 const nomeDi = (p) => p.nome?.trim() || 'Puzzle senza nome';
 
 /** A che punto è, in parole. */
@@ -228,6 +233,7 @@ export function monta(radice, ctx) {
     ultimo = firma;
     posto.hidden = !c;
     if (!c) return;
+    posto.classList.toggle('da-fare', !(c.trovato && c.accesso));
     if (c.trovato && c.accesso) {
       const piano = c.abbonamento && `abbonamento ${c.abbonamento[0].toUpperCase()}${c.abbonamento.slice(1)}`;
       const daSolo = h('input', { type: 'checkbox', checked: st.impostazioni?.claude_da_solo !== false });
@@ -249,12 +255,12 @@ export function monta(radice, ctx) {
     const pagina = 'claude.com/claude-code';
     const sito = h('a', { href: `https://${pagina}`, target: '_blank', rel: 'noreferrer' }, pagina);
     const passi = c.trovato ? [
-      ['Apri il terminale di Windows (tasto Windows, scrivi «terminale», Invio).'],
+      [`${TERMINALE.join(' ')}.`],
       ['Scrivi ', comando(), ' e premi Invio.'],
       ['Segui le istruzioni per entrare con il tuo abbonamento, poi torna qui.'],
     ] : [
       ['Scaricalo da ', sito, ' e installalo.'],
-      ['Apri il terminale di Windows, scrivi ', comando(), ' e premi Invio.'],
+      [`${TERMINALE[0]}, scrivi `, comando(), ' e premi Invio.'],
       ['Entra con il tuo abbonamento, poi torna qui.'],
     ];
     cambia(posto, icona('claude'),
@@ -262,8 +268,8 @@ export function monta(radice, ctx) {
         h('p', { class: 'piano' }, 'Incastro funziona anche senza. Con Claude, però, la scatola la legge lui e i pezzi '
           + 'dubbi li ricontrolla lui.'),
         c.errore && h('p', { class: 'nota forse' }, icona('attenzione'), h('span', {}, c.errore))),
-      h('ol', {}, passi.map((x) => h('li', {}, h('span', {}, x)))),
-      bottone('Ricontrolla', { icona: 'riprova', su: async () => aggiorna(await api.get('/api/stato')) }));
+      h('div', {}, h('ol', {}, passi.map((x) => h('li', {}, h('span', {}, x)))),
+        bottone('Ricontrolla', { icona: 'riprova', su: async () => aggiorna(await api.get('/api/stato')) })));
   }
 
   // ----------------------------------------------------------------------------------------------

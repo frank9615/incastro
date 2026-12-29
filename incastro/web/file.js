@@ -36,8 +36,11 @@ async function _dentro(voce, fuori) {
  *  quando si lasciano: le immagini in ordine di nome, e quanti file erano in tutto. */
 export function zona(e, { su, sopra }) {
   const conFile = (ev) => [...(ev.dataTransfer?.types || [])].includes('Files');
-  let dentro = false;
+  let dentro = false, silenzio;
   const segna = (si) => {
+    // finché si tiene il file sopra, dragover si ripete da solo: se tace, il trascinamento è finito altrove
+    clearTimeout(silenzio);
+    if (si) silenzio = setTimeout(segna, 1000, false);
     if (si !== dentro) sopra?.(dentro = si);
   };
   const orecchie = {
@@ -66,6 +69,7 @@ export function zona(e, { su, sopra }) {
   };
   for (const [tipo, fn] of Object.entries(orecchie)) e.addEventListener(tipo, fn);
   return () => {
+    clearTimeout(silenzio);
     for (const [tipo, fn] of Object.entries(orecchie)) e.removeEventListener(tipo, fn);
   };
 }

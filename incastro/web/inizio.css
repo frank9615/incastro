@@ -374,6 +374,63 @@
   flex: 1 1 250px;
 }
 
+/* da collegare: a sinistra che cosa cambia, a destra i passi */
+.s-inizio .con-claude.da-fare {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px 14px;
+  padding: 26px 0 40px;
+}
+
+.s-inizio .da-fare .nota {
+  margin-top: 12px;
+}
+
+.s-inizio .da-fare ol {
+  display: grid;
+  gap: 7px;
+  margin: 0 0 16px;
+  counter-reset: passo;
+}
+
+.s-inizio .da-fare > div:last-child {
+  padding-left: 28px;
+}
+
+.s-inizio .da-fare li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  counter-increment: passo;
+}
+
+.s-inizio .da-fare li::before {
+  content: counter(passo);
+  color: var(--penna);
+  font-weight: 700;
+}
+
+.s-inizio .comando {
+  display: inline-flex;
+  align-items: center;
+  margin: -5px 2px;
+  border: 1px solid var(--cartone-scuro);
+  border-radius: var(--stretto);
+  background: var(--foglio);
+  vertical-align: middle;
+}
+
+.s-inizio .comando code {
+  padding: 0 2px 0 9px;
+  font-size: 14px;
+}
+
+.s-inizio .comando .bottone {
+  width: 32px;
+  min-height: 28px;
+  border-radius: 5px;
+}
+
 /* Un'immagine che sta per cadere sulla pagina ---------------------------------------------------- */
 
 .s-inizio .cala {
@@ -488,5 +545,14 @@
 
   .s-inizio .con-claude > p {
     flex-basis: 100%;
+  }
+
+  .s-inizio .con-claude.da-fare {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+
+  .s-inizio .da-fare > div:last-child {
+    grid-column: 2;
+    padding-left: 0;
   }
 }
