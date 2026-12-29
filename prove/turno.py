@@ -1,8 +1,9 @@
-"""Le prove pesanti una alla volta, anche se le lanciano in tanti: il computer deve restare usabile.
+"""Le prove pesanti a turno, anche se le lanciano in tanti: il computer deve restare usabile.
 
     python -m prove.turno python -m prove.prova_soluzione cervo12
 
-Aspetta che finisca quella in corso e che ci sia memoria libera, poi lancia il comando.
+Aspetta il suo turno, in ordine d'arrivo, e che ci sia memoria libera; poi lancia il comando a bassa
+priorità. Due prove insieme solo se la memoria abbonda.
 """
 import os
 import subprocess
@@ -13,16 +14,37 @@ from pathlib import Path
 
 import psutil
 
-SEGNO = Path(tempfile.gettempdir()) / "incastro-prova-in-corso.txt"
-MEMORIA = 5.0       # GB liberi per partire
+QUI = Path(tempfile.gettempdir())
+POSTI = ((QUI / "incastro-prova-in-corso.txt", 5.0), (QUI / "incastro-prova-in-corso-2.txt", 9.0))     # GB liberi per partire
+FILA = QUI / "incastro-fila"
+PAZIENZA = 2400     # secondi
 
 
-def preso() -> bool:
+def _vivo(file: Path) -> bool:
     try:
-        pid = int(SEGNO.read_text().split()[0])
+        return psutil.pid_exists(int(file.read_text().split()[0]))
     except (OSError, ValueError, IndexError):
-        return SEGNO.exists() and time.time() - SEGNO.stat().st_mtime < 5
-    return psutil.pid_exists(pid)
+        try:
+            return time.time() - file.stat().st_mtime < 5
+        except OSError:
+            return False
+
+
+def _prendi(comando: list[str]) -> Path | None:
+    libera = psutil.virtual_memory().available / 1e9
+    for posto, serve in POSTI:
+        if posto.exists() and not _vivo(posto):
+            posto.unlink(missing_ok=True)
+        if libera < serve:
+            continue
+        try:
+            f = os.open(posto, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except OSError:
+            continue
+        os.write(f, f"{os.getpid()} {' '.join(comando)[:200]}".encode())
+        os.close(f)
+        return posto
+    return None
 
 
 def main():
@@ -30,26 +52,30 @@ def main():
     if comando and comando[0] == "python":
         comando[0] = sys.executable
     inizio = time.time()
-    while True:
-        if SEGNO.exists() and not preso():
-            SEGNO.unlink(missing_ok=True)
-        if psutil.virtual_memory().available / 1e9 >= MEMORIA:
-            try:
-                f = os.open(SEGNO, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(f, f"{os.getpid()} {' '.join(comando)[:200]}".encode())
-                os.close(f)
-                break
-            except FileExistsError:
-                pass
-        if time.time() - inizio > 1500:
-            sys.exit("turno: ho aspettato 25 minuti, riprova più tardi")
-        time.sleep(1.0)
-    attesa = time.time() - inizio
+    FILA.mkdir(exist_ok=True)
+    biglietto = FILA / f"{time.time_ns()}-{os.getpid()}"
+    biglietto.write_text(str(os.getpid()))
+    posto = None
     try:
+        while posto is None:
+            davanti = [b for b in sorted(FILA.iterdir()) if b.name < biglietto.name]
+            for b in [b for b in davanti if not _vivo(b)]:
+                b.unlink(missing_ok=True)
+                davanti.remove(b)
+            if not davanti:
+                posto = _prendi(comando)
+            if posto is None:
+                if time.time() - inizio > PAZIENZA:
+                    sys.exit(f"turno: ho aspettato {PAZIENZA // 60} minuti, riprova più tardi")
+                time.sleep(1.0)
+        biglietto.unlink(missing_ok=True)
+        attesa = time.time() - inizio
         bassa = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if sys.platform == "win32" else {}
         codice = subprocess.run(comando, check=False, **bassa).returncode
     finally:
-        SEGNO.unlink(missing_ok=True)
+        biglietto.unlink(missing_ok=True)
+        if posto is not None:
+            posto.unlink(missing_ok=True)
     if attesa > 2:
         print(f"[turno: ha aspettato {attesa:.0f}s]", flush=True)
     sys.exit(codice)
