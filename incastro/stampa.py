@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
 from pathlib import Path
+from unicodedata import normalize
 
 import cv2
 import numpy as np
@@ -62,9 +63,12 @@ class Foglio:
             if peso not in pdfmetrics.getRegisteredFontNames():
                 pdfmetrics.registerFont(TTFont(peso, str(QUI / "caratteri" / f"rubik-{peso}.ttf")))
         self.misura, self.tinta = pdfmetrics.stringWidth, cache(HexColor)
-        self.nome, self.pagina, self.pagine = nome, 1, 0
+        # quello che il carattere non sa scrivere (faccine, altri alfabeti) diventa una lettera simile o sparisce
+        lettere = pdfmetrics.getFont(FORTE).face.charToGlyph
+        nome = "".join(next((x for x in (c, normalize("NFKD", c)[0]) if ord(x) in lettere), "") for c in nome)
+        self.nome, self.pagina, self.pagine = " ".join(nome.split()) or "Il tuo puzzle", 1, 0
         self.c = Canvas(str(uscita), pagesize=(LARGA * MM, ALTA * MM), pageCompression=1, lang="it-IT")
-        self.c.setTitle(f"{nome}: la guida per montarlo")
+        self.c.setTitle(f"{self.nome}: la guida per montarlo")
         self.c.setSubject("Mappa coi numeri, tavolo a riquadri, indice e ordine dei pezzi")
         self.c.setAuthor("Incastro")
         self.c.setCreator("Incastro")
@@ -200,7 +204,7 @@ class Guida:
         self.parti, self.griglia = dividi_tavolo(self.t)
         self.parte = {n: p.lettera for p in self.parti for n in p.pezzi}
         self.mappe = dividi_mappa(self.colonne, self.righe, self.passo)
-        self.nome = d["nome"].strip() or (d["figura"] or {}).get("titolo") or "Il tuo puzzle"
+        self.nome = d["nome"] or (d["figura"] or {}).get("titolo") or ""
 
     def scrivi(self, uscita: Path) -> None:
         provvisorio = uscita.with_name(f"{uscita.name}.{secrets.token_hex(3)}.tmp")
@@ -232,8 +236,8 @@ class Guida:
         f.testo(MARGINE + 11, 17.4, "Incastro", 11, MEDIO)
         o = time.localtime()
         f.testo(LARGA - MARGINE, 17.4, f"{o.tm_mday} {MESI[o.tm_mon - 1]} {o.tm_year}", 9, NORMALE, GRAFITE, "destra")
-        corpo = next((c for c in (30, 26, 22) if f.largo(self.nome, c, FORTE) <= UTILE), 19)
-        y = f.brano(MARGINE, 35, UTILE, self.nome, corpo, FORTE, passo=1.12) - corpo * PUNTO * 1.12 + 7.5
+        corpo = next((c for c in (30, 26, 22) if f.largo(f.nome, c, FORTE) <= UTILE), 19)
+        y = f.brano(MARGINE, 35, UTILE, f.nome, corpo, FORTE, passo=1.12) - corpo * PUNTO * 1.12 + 7.5
         f.testo(MARGINE, y, f"{conta(len(self.posto))} pezzi, {self.righe} righe per {self.colonne} colonne", 12, NORMALE, GRAFITE)
         y += 7.5
         larga, alta = (self.nodi[-1, -1] - self.nodi[0, 0])
