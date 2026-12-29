@@ -41,28 +41,34 @@ class Strumento:
     schema: dict
     funzione: Callable[..., Any]
     solo_lettura: bool = True
+    racconto: Callable[[dict], str] | str = ""      # che cosa sta facendo, detto a chi guarda l'app
 
 
 @dataclass
 class ServerMCP:
+    """`apri` dice su che cosa lavorare: riceve l'id che sta nell'indirizzo (o None) e quello che restituisce è il
+    primo argomento di ogni strumento. `prima` viene avvisata appena uno strumento sta per partire."""
     nome: str
     versione: str
     istruzioni: str = ""
     strumenti: dict[str, Strumento] = field(default_factory=dict)
-    al_termine: Callable[[str, dict, bool], None] | None = None
+    apri: Callable[[str | None], Any] | None = None
+    prima: Callable[[Any, Strumento, dict], None] | None = None
 
-    def strumento(self, nome: str, descrizione: str, proprieta: dict | None = None,
-                  obbligatori: list[str] | None = None, solo_lettura: bool = True):
+    def strumento(self, nome: str, proprieta: dict | None = None, obbligatori: list[str] | None = None, *,
+                  solo_lettura: bool = True, racconto: Callable[[dict], str] | str = ""):
+        """Registra una funzione come strumento. La sua docstring è la descrizione che legge Claude."""
         schema = {"type": "object", "properties": proprieta or {}, "required": obbligatori or [],
                   "additionalProperties": False}
 
         def registra(funzione):
-            self.strumenti[nome] = Strumento(nome, descrizione, schema, funzione, solo_lettura)
+            descrizione = " ".join((funzione.__doc__ or nome).split())
+            self.strumenti[nome] = Strumento(nome, descrizione, schema, funzione, solo_lettura, racconto)
             return funzione
 
         return registra
 
-    async def gestisci(self, richiesta: Request) -> Response:
+    async def gestisci(self, richiesta: Request, puzzle: str | None = None) -> Response:
         if richiesta.method != "POST":
             return Response(status_code=405, headers={"Allow": "POST"})
         try:
@@ -70,12 +76,12 @@ class ServerMCP:
         except (ValueError, UnicodeDecodeError):
             return JSONResponse(_errore(None, -32700, "JSON non valido"), status_code=400)
         if isinstance(corpo, list):
-            risposte = [r for r in [await self._messaggio(m) for m in corpo] if r is not None]
+            risposte = [r for r in [await self._messaggio(m, puzzle) for m in corpo] if r is not None]
             return JSONResponse(risposte) if risposte else Response(status_code=202)
-        risposta = await self._messaggio(corpo)
+        risposta = await self._messaggio(corpo, puzzle)
         return JSONResponse(risposta) if risposta is not None else Response(status_code=202)
 
-    async def _messaggio(self, m: Any) -> dict | None:
+    async def _messaggio(self, m: Any, puzzle: str | None) -> dict | None:
         if not isinstance(m, dict) or "method" not in m:
             return None
         ident, metodo, parametri = m.get("id"), m["method"], m.get("params") or {}
@@ -94,37 +100,78 @@ class ServerMCP:
         if metodo == "tools/list":
             return _esito(ident, {"tools": [
                 {"name": s.nome, "description": s.descrizione, "inputSchema": s.schema,
-                 "annotations": {"readOnlyHint": s.solo_lettura}}
+                 "annotations": {"readOnlyHint": s.solo_lettura, "destructiveHint": False, "openWorldHint": False}}
                 for s in self.strumenti.values()]})
         if metodo == "tools/call":
-            return _esito(ident, await self._chiama(parametri))
+            return _esito(ident, await self.chiama(parametri.get("name", ""), parametri.get("arguments") or {}, puzzle))
         return _errore(ident, -32601, f"Metodo sconosciuto: {metodo}")
 
-    async def _chiama(self, parametri: dict) -> dict:
-        nome, argomenti = parametri.get("name", ""), parametri.get("arguments") or {}
+    async def chiama(self, nome: str, argomenti: dict, puzzle: str | None = None) -> dict:
+        """Esegue uno strumento. Restituisce sempre una risposta che Claude sa leggere, anche quando va male."""
         strumento = self.strumenti.get(nome)
         if strumento is None:
-            return _testo_errore(f"Strumento sconosciuto: {nome}")
-        ammessi = strumento.schema["properties"]
-        ignoti = [k for k in argomenti if k not in ammessi]
-        mancanti = [k for k in strumento.schema["required"] if k not in argomenti]
-        if ignoti or mancanti:
-            return _testo_errore(f"Argomenti non validi. Mancanti: {mancanti}. Sconosciuti: {ignoti}.")
-        riuscito = True
+            return _testo_errore(f"Lo strumento «{nome}» non esiste. Ci sono: {', '.join(self.strumenti)}.")
         try:
+            argomenti = _sistema(argomenti, strumento.schema, "")
+            davanti = [self.apri(puzzle)] if self.apri else []
+            if self.prima:
+                self.prima(*(davanti or [None]), strumento, argomenti)
             if inspect.iscoroutinefunction(strumento.funzione):
-                esito = await strumento.funzione(**argomenti)
+                esito = await strumento.funzione(*davanti, **argomenti)
             else:
-                esito = await run_in_threadpool(strumento.funzione, **argomenti)
-            risposta = {"content": _contenuto(esito), "isError": False}
+                esito = await run_in_threadpool(strumento.funzione, *davanti, **argomenti)
+            return {"content": _contenuto(esito), "isError": False}
         except ErroreStrumento as e:
-            riuscito, risposta = False, _testo_errore(str(e))
+            return _testo_errore(str(e))
         except Exception as e:
             log.exception("strumento %s", nome)
-            riuscito, risposta = False, _testo_errore(f"Errore interno in {nome}: {type(e).__name__}: {e}")
-        if self.al_termine:
-            self.al_termine(nome, argomenti, riuscito)
-        return risposta
+            return _testo_errore(f"Errore interno in {nome} ({type(e).__name__}: {e}). Non dipende da te: prova "
+                                 "un'altra strada.")
+
+
+_TIPI = {"integer": "un numero intero", "number": "un numero", "string": "un testo", "boolean": "true o false",
+         "array": "una lista", "object": "un oggetto"}
+_CLASSI = {"integer": int, "number": (int, float), "string": str, "boolean": bool, "array": list, "object": dict}
+
+
+def _sistema(v: Any, schema: dict, dove: str) -> Any:
+    """Controlla un argomento e lo raddrizza quando si capisce lo stesso (un numero solo al posto di una lista,
+    un numero scritto fra virgolette). Se non si capisce, dice che cosa serviva."""
+    tipo, nome = schema.get("type"), f"«{dove}»" if dove else "Gli argomenti"
+    if tipo == "array" and not isinstance(v, list):
+        v = [v]
+    elif tipo in ("integer", "number") and isinstance(v, (str, float)):
+        try:
+            n = float(v)
+            v = int(n) if tipo == "integer" and n == int(n) else n
+        except (ValueError, OverflowError):
+            pass
+    if tipo and (not isinstance(v, _CLASSI[tipo]) or (tipo in ("integer", "number") and isinstance(v, bool))):
+        esempio = schema.get("examples", [""])[0]
+        raise ErroreStrumento(f"{nome} deve essere {_TIPI[tipo]}, non {json.dumps(v, ensure_ascii=False)[:80]}."
+                              + (f" Per esempio: {json.dumps(esempio, ensure_ascii=False)}." if esempio else ""))
+    if "enum" in schema and v not in schema["enum"]:
+        raise ErroreStrumento(f"{nome} può essere solo: {', '.join(map(str, schema['enum']))}.")
+    if tipo in ("integer", "number"):
+        if v < schema.get("minimum", v):
+            raise ErroreStrumento(f"{nome} parte da {schema['minimum']}, non {v}.")
+        if v > schema.get("maximum", v):
+            raise ErroreStrumento(f"{nome} arriva al massimo a {schema['maximum']}, non {v}.")
+    if tipo == "array":
+        if len(v) < schema.get("minItems", 0):
+            raise ErroreStrumento(f"{nome} deve avere almeno {schema['minItems']} voci, qui sono {len(v)}.")
+        if len(v) > schema.get("maxItems", len(v)):
+            raise ErroreStrumento(f"{nome} può avere al massimo {schema['maxItems']} voci, qui sono {len(v)}: dividi in "
+                                  "più chiamate.")
+        v = [_sistema(x, schema.get("items", {}), f"{dove}[{k + 1}]") for k, x in enumerate(v)]
+    if tipo == "object" and "properties" in schema:
+        voci = schema["properties"]
+        guai = [f"manca {k}" for k in schema.get("required", []) if v.get(k) is None]
+        guai += [f"non conosco {k}" for k in v if k not in voci]
+        if guai:
+            raise ErroreStrumento(f"{nome}: {', '.join(guai)}. Le voci sono: {', '.join(voci) or 'nessuna'}.")
+        v = {k: _sistema(x, voci[k], f"{dove}.{k}" if dove else k) for k, x in v.items() if x is not None}
+    return v
 
 
 def _contenuto(esito: Any) -> list[dict]:
