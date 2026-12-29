@@ -22,18 +22,29 @@ _UN_FILO = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 
 
 def quanti() -> int:
-    """Processi da usare: pochi, perché intanto il computer serve ad altro, e lasciando sempre 4 GB liberi."""
+    """Processi da usare: pochi, perché intanto il computer serve ad altro, e lasciando sempre 4 GB liberi. Sul Mac 2,5:
+    non conta come libera quella che sa di poter riprendere, e quando manca la comprime."""
     n = min(4, (os.cpu_count() or 4) // 2 - 1)
+    liberi, ognuno = (2.5e9, 1e9) if sys.platform == "darwin" else (4e9, 1.5e9)
     try:
         import psutil
-        n = min(n, int((psutil.virtual_memory().available - 4e9) / 1.5e9))
+        n = min(n, int((psutil.virtual_memory().available - liberi) / ognuno))
     except ImportError:
         pass
     return max(1, n)
 
 
+def _urgente(si: bool) -> None:
+    """Sul Mac l'urgenza è di ogni filo, e di quelli che fa partire. Senza urgenza i conti vanno alla stessa velocità, ma
+    solo sui processori che non servono ad altri: OpenCV li prende tutti, qualunque numero gli si chieda."""
+    import ctypes
+    ctypes.CDLL(None).pthread_set_qos_class_self_np(0x15 if si else 0x11, 0)        # QOS_CLASS_DEFAULT, _UTILITY
+
+
 def rilassa() -> None:
     """Priorità sotto il normale: gli altri programmi vengono prima."""
+    if sys.platform == "darwin":
+        _urgente(False)
     try:
         import psutil
         psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)
@@ -44,9 +55,16 @@ def rilassa() -> None:
 @contextmanager
 def con_calma() -> Iterator[None]:
     """Il processo dell'app su pochi processori, e a bassa priorità solo mentre fa conti: la finestra poi torna
-    pronta come prima. Fuori da Windows la priorità non si può rialzare, e allora resta com'è."""
+    pronta come prima. Su Linux la priorità non si può rialzare, e allora resta com'è."""
     import cv2
     cv2.setNumThreads(FILI)
+    if sys.platform == "darwin":
+        _urgente(False)
+        try:
+            yield
+        finally:
+            _urgente(True)
+        return
     if os.name != "nt":
         yield
         return
