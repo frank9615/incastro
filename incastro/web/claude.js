@@ -94,6 +94,8 @@ export function monta(radice, ctx) {
 
   /** Porta sui pezzi; se il pannello copre la schermata si toglie di mezzo. */
   function mostra(pezzi) {
+    // il fuoco non resta sul numero: l'Invio che segue deve valere per il pezzo, non riaprirlo
+    if (!document.activeElement?.matches(':focus-visible')) document.activeElement?.blur();
     if (matchMedia('(max-width: 1100px)').matches) ctx.chiudiPannello?.();
     ctx.evidenzia(pezzi);
   }
