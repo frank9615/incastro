@@ -568,7 +568,7 @@ export function monta(radice, ctx) {
     const mettibile = !a.messo && a.n && a.casella != null;
     const guardo = scelta && !pensa && a.foto == null && c.prossima != null && a.casella !== c.prossima && !a.messo;
     const tono = pensa ? null : a.foto != null && !a.n ? ['forse', 'Non lo riconosco: prova a fotografarlo da solo, più da vicino']
-      : !a.n ? ['forse', 'Il pezzo che va qui non è nelle foto'] : a.casella == null ? ['forse', 'È avanzato: non gli trovo un posto']
+      : !a.n ? ['forse', montato.avanzati?.length ? 'Non so che pezzo va qui: prova con gli avanzati' : 'Il pezzo che va qui non è nelle foto'] : a.casella == null ? ['forse', 'È avanzato: non gli trovo un posto']
         : a.messo ? ['bene', 'Già messo'] : a.forse ? ['forse', `Forse è il ${a.n}: guarda bene il disegno`]
           : a.s === 1 ? ['forse', 'Non sono sicuro: provalo'] : null;
     const nuovi = `${tono}|${detto?.testo}${detto?.numeri || ''}|${guardo && c.prossima}|${!!pensa}|${a.foto != null && !!a.n}`;

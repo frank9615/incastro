@@ -374,7 +374,8 @@ export function monta(radice, ctx) {
         GRUPPI.filter((g) => quanti[g.id] || g.id === 'dubbi').map((g) => h('div', { class: `gruppo ${g.id}` },
           h('button', { type: 'button', disabled: !quanti[g.id], title: 'Guardali uno a uno', onclick: () => percorri(g.id), 'data-fuoco': g.id },
             h('strong', { class: 'cifre' }, conta(quanti[g.id])), h('span', {}, quanti[g.id] === 1 ? g.uno : g.molti), quanti[g.id] ? icona('destra') : null),
-          h('p', { class: 'minuto piano' }, g.id === 'dubbi' && !quanti.dubbi ? 'Nessun pezzo da ricontrollare.' : g.testo),
+          h('p', { class: 'minuto piano' }, g.id === 'dubbi' && !quanti.dubbi ? 'Nessun pezzo da ricontrollare.'
+            : g.id === 'vuote' && quanti.avanzati ? 'Il pezzo giusto può essere fra gli avanzati.' : g.testo),
           g.id === 'dubbi' && quanti.dubbi > 0 && claudeSuiDubbi(controlla, c, sa)))),
       () => h('div', { class: 'fila altre' },
         h('a', { class: 'bottone quieto', href: `${ctx.base}/mappa.pdf`, onclick: preparaGuida }, icona('stampa'), 'Stampa la guida'),
