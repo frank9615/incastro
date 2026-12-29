@@ -4,6 +4,7 @@
     python -m prove.prova_pezzi "legno chiaro" granito          solo queste scene
     python -m prove.prova_pezzi --serie prova 1 8 20            alcune foto di una serie lunga
     python -m prove.prova_pezzi --vere                          le foto vere: senza verità, solo quanti e quali avvisi
+    python -m prove.prova_pezzi --riquadri                      le foto vere di cui si sa dove sta ogni pezzo
 
     --salva a.json      tiene i numeri;   --prima a.json   li mette accanto a quelli di adesso
     --viste cartella    disegna i contorni sulle foto: verde buono, giallo impreciso, rosso sbagliato, viola perso
@@ -15,6 +16,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
 
 from incastro import forma, lavoro, motore, pezzi, raccolta
@@ -133,11 +135,10 @@ def misura(voce: tuple) -> dict:
     r["trovati"] = sum(not x.bordo_foto for x in T)
     r["attaccati"] = sum(x.attaccato for x in T if not x.bordo_foto)
     r["detti"] = sum(bool(getattr(T[di_chi[p]], "dubbio", "")) for p in buoni)
-    # il bordo della sagoma, nei due versi: così conta anche una sporgenza mangiata
+    # il bordo, nei due versi: così conta anche una sporgenza mangiata
     err = np.zeros((len(buoni), 3))
     for j, p in enumerate(buoni):
-        B = bordo_sagoma(veri[p], sotto[p])[::3]
-        c = T[di_chi[p]].contorno
+        B, c = forma.ricampiona(veri[p], 500, chiuso=True), T[di_chi[p]].contorno
         a, b = cKDTree(B).query(c)[0], cKDTree(c).query(B)[0]
         e = np.concatenate([a, b])
         err[j] = np.median(e), np.quantile(e, 0.95), max(np.quantile(a, 0.985), np.quantile(b, 0.985)) / casella
@@ -226,6 +227,35 @@ def vera(voce: tuple) -> dict:
             "nitidezza": round(a.nitidezza, 2), "avviso": motore.giudizio(a, {"larghezza": im.shape[1], "altezza": im.shape[0]})["avviso"]}
 
 
+def coi_riquadri(voce: tuple) -> dict:
+    """Una foto vera di cui si conosce il riquadro di ogni pezzo: presi, persi, e oggetti scambiati per pezzi."""
+    file, giusti, viste = voce
+    im = _apri(Path(file))
+    t0 = time.time()
+    T, tav = pezzi.trova(im)
+    t = time.time() - t0
+    G = np.array(giusti, float)
+    R = np.array([[*x.contorno.min(0), *x.contorno.max(0)] for x in T]).reshape(-1, 4)
+    lati = np.minimum(R[:, None, 2:], G[None, :, 2:]) - np.maximum(R[:, None, :2], G[None, :, :2])
+    insieme = np.maximum(lati, 0).prod(-1)
+    quanto = insieme / ((R[:, 2:] - R[:, :2]).prod(1)[:, None] + (G[:, 2:] - G[:, :2]).prod(1)[None] - insieme)
+    chi, quale = linear_sum_assignment(-quanto)
+    coppie = {int(i): int(j) for i, j in zip(chi, quale, strict=True) if quanto[i, j] >= 0.5}
+    estranei = [x for i, x in enumerate(T) if i not in coppie]
+    a = raccolta.Analisi(T, tav, (np.zeros((0, 2)), np.zeros((0, 128), np.float32)), _lato(T), _nitidezza(T))
+    if viste:
+        colori = [(0, 200, 0) if i in coppie else (0, 0, 255) for i in range(len(T))]
+        persi = [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) for j, (x0, y0, x1, y1) in enumerate(G) if j not in coppie.values()]
+        disegna(im, T, colori, persi, Path(viste) / f"{Path(file).stem}.jpg")
+    return {"nome": Path(file).stem, "s": round(t, 1), "veri": len(G), "presi": len(coppie), "persi": len(G) - len(coppie),
+            "scambiati": sum(not x.bordo_foto and not getattr(x, "dubbio", "") for x in estranei),
+            "scambiati detti": sum(not x.bordo_foto and bool(getattr(x, "dubbio", "")) for x in estranei),
+            "scambiati al bordo": sum(x.bordo_foto for x in estranei),
+            "dubbi": sum(bool(getattr(T[i], "dubbio", "")) for i in coppie),
+            "precisione riquadro": round(float(np.median([quanto[i, j] for i, j in coppie.items()])), 3) if coppie else 0,
+            "lato": round(a.lato), "avviso": motore.giudizio(a, {"larghezza": im.shape[1], "altezza": im.shape[0]})["avviso"]}
+
+
 COLONNE = (("veri", "veri"), ("presi", "presi"), ("persi", "persi"), ("doppi", "doppi"), ("male", "male"), ("inv.", "inventati"),
            ("sform.", "sformati"), ("forme", "forme"), ("brutti", "brutti"), ("zitti", "zitti"), ("dubbi", "detti"))
 
@@ -253,6 +283,7 @@ def main():
     a.add_argument("nomi", nargs="*")
     a.add_argument("--serie", action="store_true")
     a.add_argument("--vere", action="store_true")
+    a.add_argument("--riquadri", action="store_true")
     a.add_argument("--parte", help="2/3 = la seconda di tre parti")
     a.add_argument("--salva")
     a.add_argument("--prima")
@@ -261,6 +292,10 @@ def main():
     if o.vere:
         voci = [(str(f), o.viste) for f in sorted((CARTELLA / "foto-vere").glob("*.jpg"), key=lambda f: int(f.stem.split("_")[1]))
                 if not o.nomi or f.stem in o.nomi]
+    elif o.riquadri:
+        c = CARTELLA / "foto-vere-tavolo"
+        voci = [(str(c / n), v["riquadri"], o.viste) for n, v in json.loads((c / "riquadri.json").read_text(encoding="utf8")).items()
+                if not o.nomi or Path(n).stem in o.nomi]
     elif o.serie:
         c = CARTELLA / "tavoli" / o.nomi[0]
         voci = [(f"{o.nomi[0]} {k}", str(c / f"foto_{int(k):02d}.jpg"), str(c / "verita.json"), int(k) - 1, o.viste) for k in o.nomi[1:]]
@@ -271,17 +306,19 @@ def main():
         i, n = map(int, o.parte.split("/"))
         voci = voci[i - 1::n]
     prima = {r["nome"]: r for r in json.loads(Path(o.prima).read_text(encoding="utf8"))} if o.prima else {}
-    fatti = lavoro.mappa(vera if o.vere else misura, voci)
+    fatti = lavoro.mappa(vera if o.vere else coi_riquadri if o.riquadri else misura, voci)
     lavoro.chiudi()
     if o.salva:
         f = Path(o.salva)
         vecchi = json.loads(f.read_text(encoding="utf8")) if f.exists() else []
         nuovi = {r["nome"]: r for r in vecchi} | {r["nome"]: r for r in fatti}
         f.write_text(json.dumps(list(nuovi.values()), ensure_ascii=False, indent=1), encoding="utf8")
-    if o.vere:
+    if o.vere or o.riquadri:
         for r in fatti:
             p = prima.get(r["nome"])
             print("  ".join(f"{k} {v}" if not p or p.get(k) == v else f"{k} {p.get(k)}>{v}" for k, v in r.items()))
+        if o.riquadri:
+            print("totale: " + ", ".join(f"{k} {sum(r[k] for r in fatti)}" for k in ("veri", "presi", "persi", "scambiati", "scambiati detti")))
         return
     print(f"{'':30s}" + "".join(f"{t:>8s}" for t, _ in COLONNE) + "  bordo med/95    faccia med/95  tempo")
     for r in fatti:
