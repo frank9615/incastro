@@ -44,7 +44,7 @@ Chi la usa parla italiano, non è un tecnico e ha davanti un tavolo con mille pe
 | conti | `forma.py`, `mosaico.py`, `raccolta.py`, `confronto.py`, `riferimento.py`, `solutore.py`, `soluzione.py`, `colore.py` |
 | test | `test/` |
 | pacchetto | `impacchetta/`, `README.md`, `stampa.py`, icona |
-| coordinamento | `web/index.html`, `web/app.js`, `web/ossatura.css`, `web/stile.css`, `web/nucleo.js`, `web/icone.js`, `docs/` |
+| coordinamento | `web/index.html`, `web/app.js`, `web/ossatura.css`, `web/stile.css`, `web/nucleo.js`, `web/icone.js`, `docs/`, `riconosci.py`, `esempio.py` |
 
 ## Numeri
 
@@ -65,10 +65,11 @@ Tutto sulla stessa origine. Ogni richiesta porta la chiave: cookie `incastro`, o
 
 | Metodo e percorso | Corpo | Risposta |
 |---|---|---|
-| `GET /api/stato` | | `{versione, puzzle: [Scheda], claude: {trovato, versione, accesso, abbonamento, errore, comando}, rete: Rete, impostazioni: {claude_da_solo}, telefoni: n}` |
+| `GET /api/stato` | | `{versione, puzzle: [Scheda], claude: {trovato, versione, accesso, abbonamento, errore, comando}, rete: Rete, impostazioni: {claude_da_solo}, telefoni: n, esempio: bool}` |
 | `POST /api/impostazioni` | `{claude_da_solo: bool}` | come `/api/stato` |
 | `POST /api/telefono` | `{acceso: bool, puzzle?}` | `Rete` (apre la porta sulla rete di casa solo quando serve: è lì che Windows chiede il permesso) |
 | `POST /api/puzzle` | `{nome?}` | `Puzzle` |
+| `POST /api/esempio` | `{}` | `Puzzle` nuovo con la figura e le foto del puzzle di esempio (404 se l'app non lo contiene: allora `stato.esempio` è no) |
 | `GET /api/puzzle/{id}` | | `Puzzle` |
 | `PATCH /api/puzzle/{id}` | `{nome}` | `Puzzle` |
 | `DELETE /api/puzzle/{id}` | | `{ok: true}` |
@@ -197,6 +198,10 @@ def guida(puzzle: Puzzle, uscita: Path) -> None: ...        # scrive il PDF; Non
 
 # disegni.py (parte server)
 def anteprima(puzzle: Puzzle, lato: int = 900) -> bytes: ...
+
+# esempio.py (coordinamento): i file stanno in incastro/esempio/ e vanno anche nel pacchetto
+def disponibile() -> bool: ...
+def crea(archivio: Archivio) -> Puzzle: ...                 # come un puzzle appena fotografato: poi si analizza come gli altri
 ```
 
 `evento(tipo, dati)` si può chiamare da qualsiasi thread: ci pensa il server a portarlo alle pagine aperte.
