@@ -678,7 +678,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             d["figura"] |= voci
             if nuovi is not None and d["figura"]["da"] != "mano":
                 d["figura"] |= {"angoli": nuovi.round(1).tolist(), "da": "claude"}
-            if voci.get("titolo") and not d["nome"].strip():
+            if voci.get("titolo") and d["nome"].strip() in ("", "Puzzle nuovo"):      # così lo chiama il server finché non ha un nome
                 d["nome"] = voci["titolo"][:80]
         motore.evento("puzzle", {"puzzle": p.id})
         esito += [f"Salvato: {', '.join(f'{k} {v}' for k, v in voci.items())}."] if voci else []
