@@ -23,6 +23,8 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment, minimize
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 from .forma import DRITTO, IGNOTO, Combaci, Forma
 
@@ -632,6 +634,66 @@ class Solutore:
         dove = np.concatenate([vuote, piene])
         m.altra[piene] = np.where(j >= 5 + f, dove[np.clip(j - 5 - f, 0, v + k - 1)], -1)
         return m
+
+    def in_blocco(self, s: Soluzione, soli: np.ndarray) -> np.ndarray:
+        """Per ogni casella piena, quanto costerebbe portare altrove tutto il gruppo di pezzi di cui fa parte.
+
+        Dieci pezzi di cielo che si tengono bene fra loro e male con gli altri sembrano sicuri uno per uno, ma il
+        gruppo intero può stare una fila più in là. I gruppi si fanno tagliando gli incastri più deboli, a quattro
+        livelli. `soli`: quanto costa cambiare una casella alla volta (`margini`).
+        """
+        pezzo, giro = s.pezzo, s.giro
+        fuori = np.full(self.N, np.inf)
+        a, b, forza = [], [], []
+        for d in (1, 2):
+            i = np.nonzero((pezzo >= 0) & (self.vicini[:, d] >= 0))[0]
+            i = i[pezzo[self.vicini[i, d]] >= 0]
+            j = self.vicini[i, d]
+            a.append(i)
+            b.append(j)
+            forza.append(self.S[4 * pezzo[i] + (d + giro[i]) % 4, 4 * pezzo[j] + (d + 2 + giro[j]) % 4])
+        a, b, forza = np.concatenate(a), np.concatenate(b), np.concatenate(forza)
+        gruppi = []
+        for taglio in (-2.0, -4.0, -6.0, -8.0):
+            forti = forza < taglio
+            _, chi = connected_components(coo_matrix((forti[forti], (a[forti], b[forti])), (self.N, self.N)), False)
+            chi[pezzo < 0] = -1
+            legame = np.zeros(chi.max() + 1)
+            fra = chi[a] != chi[b]
+            np.add.at(legame, chi[a[fra]], -forza[fra])
+            np.add.at(legame, chi[b[fra]], -forza[fra])
+            ordine = np.argsort(chi, kind="stable")
+            ordine = ordine[chi[ordine] >= 0]
+            gruppi += [(g, float(legame[chi[g[0]]])) for g in np.split(ordine, np.nonzero(np.diff(chi[ordine]))[0] + 1)
+                       if len(g) > 1]
+        # chi sta nel posto d'arrivo si sposta gratis solo se è incerto anche lui
+        posto = np.zeros(self.N)
+        for _ in range(2):
+            fuori[:] = np.inf
+            for g, legame in gruppi:
+                fuori[g] = np.minimum(fuori[g], legame + self._altrove(g, pezzo, giro, posto))
+            posto = np.where((pezzo >= 0) & (fuori > 8), np.maximum(soli, 0), 0.0)
+        return fuori
+
+    def _altrove(self, g: np.ndarray, pezzo: np.ndarray, giro: np.ndarray, posto: np.ndarray) -> float:
+        """Di quanto somiglierebbe meno alla figura il gruppo di caselle `g` spostato altrove, sommando tutti i posti."""
+        p, r, c = pezzo[g], g // self.C, g % self.C
+        ora = float(self.U[g, p, giro[g]].sum())
+        libero = posto.copy()
+        libero[g] = 0
+        somme = []
+        for giri in range(4):
+            y, x = r - r.min(), c - c.min()
+            alto, largo = self.R - y.max(), self.C - x.max()
+            if alto > 0 and largo > 0:
+                dy, dx = np.mgrid[:alto, :largo].reshape(2, -1)
+                k = (y[:, None] + dy) * self.C + x[:, None] + dx
+                t = self.U[k, p[:, None], (giro[g] - giri)[:, None] % 4].sum(0) + libero[k].sum(0)
+                if not giri:
+                    t[r.min() * largo + c.min()] = np.inf
+                somme.append(t)
+            r, c = c, -r        # un quarto di giro in senso orario
+        return -float(np.logaddexp.reduce(ora - np.concatenate(somme))) if somme else np.inf
 
     def _scambi_vicini(self, D: np.ndarray, piene: np.ndarray, ora: np.ndarray, pezzo: np.ndarray,
                        giro: np.ndarray) -> None:

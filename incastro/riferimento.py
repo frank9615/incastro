@@ -91,12 +91,14 @@ def quante(caselle: np.ndarray, pezzi: int, dichiarati: int | None = None) -> np
 
 
 def confini(posti: np.ndarray, tipi: np.ndarray, previsti: np.ndarray, pezzi: int, dichiarati: int | None = None,
-            fisse: tuple[int, int] | None = None, largo: int = 4) -> tuple[int, int, int, int]:
+            fisse: tuple[int, int] | None = None, piene: np.ndarray | None = None, largo: int = 4
+            ) -> tuple[int, int, int, int]:
     """La prima e l'ultima colonna, la prima e l'ultima riga: i lati dritti devono finire sul bordo, e solo quelli.
 
     `posti`: (k, 2) colonna e riga di ogni pezzo, contate da un punto qualsiasi; `tipi`: (k, 4) che lato mostra
     verso su, destra, giù e sinistra. `previsti`: prima e ultima colonna, prima e ultima riga secondo gli angoli
-    segnati (con la virgola). `fisse`: (colonne, righe) se si sanno già.
+    segnati (con la virgola). `fisse`: (colonne, righe) se si sanno già. `piene`: (m, 2) colonna e riga di tutte le
+    caselle con un pezzo, se il puzzle è montato: una fila intera senza pezzi vuol dire che lì è già finito.
     """
     costi, dove = [], []
     for k, (asse, prima, lato) in enumerate(((0, True, 3), (0, False, 1), (1, True, 0), (1, False, 2))):
@@ -111,7 +113,20 @@ def confini(posti: np.ndarray, tipi: np.ndarray, previsti: np.ndarray, pezzi: in
     colonne, righe = x1 - x0 + 1, y1 - y0 + 1
     buone = (colonne >= 2) & (righe >= 2) if fisse is None else (colonne == fisse[0]) & (righe == fisse[1])
     totale = sum(c.reshape([-1 if i == k else 1 for i in range(4)]) for k, c in enumerate(costi))
-    totale = totale + quante(np.maximum(colonne, 1) * np.maximum(righe, 1), pezzi, dichiarati)
+    caselle = np.maximum(colonne, 1) * np.maximum(righe, 1)
+    totale = totale + quante(caselle, pezzi, dichiarati)
+    if piene is not None:
+        da = np.array([dove[0][0], dove[2][0]])
+        largh, alt = dove[1][-1] - da[0] + 1, dove[3][-1] - da[1] + 1
+        q = piene - da
+        q = q[((q >= 0) & (q < (largh, alt))).all(1)]
+        somma = np.zeros((alt + 1, largh + 1), int)
+        np.add.at(somma, (q[:, 1] + 1, q[:, 0] + 1), 1)
+        somma = somma.cumsum(0).cumsum(1)
+        a, b, c, d = y0 - da[1], y1 - da[1] + 1, x0 - da[0], x1 - da[0] + 1
+        dentro = somma[b, d] - somma[a, d] - somma[b, c] + somma[a, c]
+        costa = np.minimum(-0.5 * np.log1p(-np.minimum(pezzi / caselle, 0.99)), 1.0)
+        totale = totale + costa * np.maximum(caselle - dentro, 0)
     for quanti, note in DI_FABBRICA.items():
         if dichiarati and abs(dichiarati / quanti - 1) < 0.03:
             totale = totale + 0.7 * ~np.any([(np.maximum(colonne, righe) == a) & (np.minimum(colonne, righe) == b)
