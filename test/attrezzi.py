@@ -13,9 +13,13 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import Self
 
+import cv2
 import numpy as np
 from PIL import Image
 
+from incastro import confronto as cf
+from incastro import forma as fo
+from incastro import soluzione as so
 from incastro.motore import Motore
 from incastro.progetto import Archivio, Puzzle
 
@@ -157,6 +161,32 @@ def prepara(finto: fi.Finto, casa: Path) -> Pronto:
         d = p.fermo()
         assert d["soluzione"]["stato"] == "pronta", d["soluzione"]
     return p
+
+
+def indizi_veri(immagine: np.ndarray, righe: int, colonne: int, seme: int = 0, px: int = 48) -> so.Indizi:
+    """Quello che si saprebbe dei pezzi con foto perfette, nell'ordine delle caselle: niente foto da fare e da leggere.
+
+    Manca il confronto fra i lati. `px`: quanti punti è larga una casella.
+    """
+    rng = np.random.default_rng(seme)
+    h, w = immagine.shape[:2]
+    t = fi.taglia(righe, colonne, w * righe / (h * colonne), rng)
+    k, m = px / fi.LATO, round(1.1 * px)
+    stampa = cv2.resize(immagine, (round(t.larghezza * k), round(t.altezza * k)), interpolation=cv2.INTER_AREA)
+    forme, ritagli = [], []
+    for c, centro in enumerate(t.centri):
+        ang, primo = rng.uniform(0, 2 * np.pi), int(rng.integers(4))
+        contorno, angoli = (fi.gira((p - centro) * k, ang) + m for p in (t.contorni[c], t.angoli[c]))
+        A = np.array([[np.cos(ang), -np.sin(ang), 0], [np.sin(ang), np.cos(ang), 0]])
+        A[:, 2] = m - A[:, :2] @ (centro * k)
+        alfa = np.zeros((2 * m, 2 * m), np.uint8)
+        cv2.fillPoly(alfa, [np.round(contorno * 16).astype(np.int32)], 1, shift=4)
+        ritagli.append((cv2.warpAffine(stampa, A, (2 * m, 2 * m)), alfa.astype(np.float32), np.zeros(2), 1.0))
+        angoli = np.roll(angoli, -primo, 0)
+        forme.append(fo.Forma(contorno, angoli, np.roll(t.tipi[c], -primo), np.hypot(*(np.roll(angoli, -1, 0) - angoli).T),
+                              np.zeros((4, fo.PUNTI_LATO, 2)), 1.0, float(px)))
+    T, M = cf.impronte(ritagli, forme)
+    return so.Indizi(forme, float(px), cf.in_lab(T), M, np.zeros((1, 1), np.float32))
 
 
 def chi_e(finto: fi.Finto, r, foto: list[int] | None = None) -> np.ndarray:

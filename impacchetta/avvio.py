@@ -9,7 +9,7 @@ import os
 import sys
 
 if sys.stderr is None:
-    # senza console non c'è dove scrivere: uvicorn si ferma, e un processo figlio aprirebbe una finestra d'errore
+    # senza console non c'è dove scrivere: uvicorn si ferma, e un figlio che cade apre una finestra d'errore
     sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")   # noqa: SIM115
 
 
@@ -22,21 +22,23 @@ def _figlio(n: int) -> tuple[int, int]:
 
 
 def controlla(esito: str) -> bool:
-    """`Incastro.exe --controlla esito.json`: prova il pacchetto senza aprire finestre, per chi lo costruisce."""
+    """`Incastro.exe --controlla esito.txt`: prova il pacchetto senza finestre, per chi lo costruisce."""
     import io
-    import json
+    import re
     import tempfile
     import traceback
     from importlib import import_module, metadata
     from pathlib import Path
 
-    voci = {}
+    righe, tutto = [], True
 
     def prova(nome, f):
+        nonlocal tutto
         try:
-            voci[nome] = {"bene": True, "che": f()}
-        except Exception:       # noqa: BLE001  si vuole l'elenco intero di quello che manca, non solo il primo
-            voci[nome] = {"bene": False, "che": traceback.format_exc()[-900:]}
+            righe.append(f"bene  {nome}: {f()}")
+        except Exception:       # noqa: BLE001  serve l'elenco intero di quello che manca, non il primo
+            tutto = False
+            righe.append(f"NO    {nome}: {traceback.format_exc()}")
 
     def processi():
         from incastro import lavoro
@@ -65,22 +67,47 @@ def controlla(esito: str) -> bool:
             foglio = Foglio(Path(c) / "prova.pdf", "Così è")
             foglio.testo(20, 20, "Perché no", 12)
             foglio.c.save()
-            return f"{(Path(c) / 'prova.pdf').stat().st_size} byte"
+            return f"PDF di {(Path(c) / 'prova.pdf').stat().st_size} byte"
+
+    dati = Path(import_module("incastro").__file__).resolve().parent
 
     def pagine():
-        web = Path(import_module("incastro").__file__).parent / "web"
-        manca = [n for n in ("index.html", "stile.css", "nucleo.js", "icona.svg", "icona.png",
-                             "caratteri/rubik.woff2") if not (web / n).exists()]
-        assert not manca, f"mancano {manca}"
-        return f"{sum(f.is_file() for f in web.rglob('*'))} file"
+        # basta un file nominato e non preso, e la finestra resta vuota
+        nominati, quanti = set(), 0
+        for f in (dati / "web").rglob("*.*"):
+            quanti += 1
+            if f.suffix in (".html", ".js", ".css"):
+                testo = f.read_text(encoding="utf-8")
+                nominati |= {dati / n for n in re.findall(r"""["']/(web/[^"'$]+)["']""", testo)}
+                nominati |= {(f.parent / n).resolve() for n in re.findall(
+                    r"""(?:from |import\(|url\()["'](\.[^"'$]+|[\w/-]+\.\w+)["']""", testo)}
+        manca = sorted(str(n.relative_to(dati)) for n in nominati if not n.exists())
+        assert nominati and not manca, f"mancano {manca}"
+        return f"{quanti} file, {len(nominati)} nominati da altri e tutti presenti"
 
     def esempio():
-        cartella = Path(import_module("incastro").__file__).parent / "esempio"
-        if not cartella.is_dir():
+        if not (dati / "esempio").is_dir():
             return "non c'è"
-        foto = len(list(cartella.glob("foto_*.jpg")))
-        assert foto and (cartella / "figura.jpg").exists() and (cartella / "esempio.json").exists(), "è a metà"
+        foto = len(list((dati / "esempio").glob("foto_*.jpg")))
+        assert foto and all((dati / "esempio" / n).exists() for n in ("figura.jpg", "esempio.json")), "è a metà"
         return f"figura e {foto} foto"
+
+    def pezzi():
+        # chi cerca i pezzi legge un file di dati suo: deve partire davvero, anche se l'esempio non c'è
+        import cv2
+        import numpy as np
+
+        from incastro.pezzi import trova
+        foto, almeno = dati / "esempio" / "foto_01.jpg", 20
+        if foto.exists():
+            tavolo = cv2.imdecode(np.fromfile(foto, np.uint8), cv2.IMREAD_COLOR)
+        else:
+            tavolo, almeno = np.full((600, 800, 3), 90, np.uint8), 1
+            for x, y in np.ndindex(5, 4):
+                cv2.rectangle(tavolo, (100 + 150 * x, 60 + 140 * y, 60, 60), (60, 160, 220), -1)
+        quanti = len(trova(tavolo)[0])
+        assert quanti >= almeno, f"{quanti} trovati"
+        return f"{quanti} trovati in {foto.name if foto.exists() else 'un disegno'}"
 
     prova("versione", lambda: metadata.version("incastro"))
     prova("processi", processi)
@@ -88,11 +115,12 @@ def controlla(esito: str) -> bool:
     prova("carta", carta)
     prova("pagine", pagine)
     prova("esempio", esempio)
+    prova("pezzi", pezzi)
     prova("finestra", lambda: import_module(
         "webview.platforms.winforms" if sys.platform == "win32" else "webview.platforms.cocoa").__name__)
     prova("server", lambda: import_module("incastro.server").__name__)
-    Path(esito).write_text(json.dumps(voci, ensure_ascii=False, indent=1), encoding="utf-8")
-    return all(v["bene"] for v in voci.values())
+    Path(esito).write_text("\n".join(righe) + "\n", encoding="utf-8")
+    return tutto
 
 
 if __name__ == "__main__":

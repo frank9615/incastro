@@ -64,7 +64,7 @@ def disegno(larghezza: int = 1800, altezza: int = 1350, seme: int = 0) -> np.nda
         img[dentro] = roccia[dentro]
     # il prato a strisce, poi i fiori
     prato = y > 0.72 + 0.03 * np.sin(6 * x)
-    righe = 0.5 + 0.5 * np.sin(2 * np.pi * (x - 0.5) * 13 / (y - 0.45))
+    righe = 0.5 + 0.5 * np.sin(2 * np.pi * (x - 0.5) * 13 / np.maximum(y - 0.45, 0.1))
     verde = np.stack([48 + 20 * righe, 118 + 62 * righe, 74 + 58 * righe], -1) + rumore(w / 260, 13)[..., None]
     img[prato] = verde[prato]
     img = np.ascontiguousarray(np.clip(img, 0, 255).astype(np.uint8))

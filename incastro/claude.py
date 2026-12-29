@@ -249,7 +249,8 @@ class Lavoro:
         self._chiudi(FERMATO)
 
     def _chiudi(self, perche: str | None) -> None:
-        """Chiude Claude Code e tutto quello che ha lanciato: se è partito da uno script, chi lavora è un figlio."""
+        """Chiude Claude Code e tutto quello che ha lanciato: se è partito da uno script, chi lavora è un
+        figlio."""
         with self._blocco:
             if self._processo is None:
                 self._perche = self._perche or perche

@@ -224,7 +224,7 @@ function apriClaude(si, muto = false) {
   if (si && !pannello && puzzle) {
     const radice = h('aside', { class: 'pannello-claude', 'aria-label': 'Claude' });
     lato.append(radice);
-    const suo = contesto(puzzle.id);
+    const suo = Object.assign(contesto(puzzle.id), { chiudiPannello: () => apriClaude(false, true) });
     const m = claude.monta(radice, suo);
     pannello = { ...m, aggiorna: (p) => m.aggiorna?.(p), togli: () => { m.smonta?.(); suo.chiudi(); radice.remove(); } };
     m.aggiorna?.(puzzle);
@@ -238,10 +238,12 @@ function apriClaude(si, muto = false) {
 
 // --- telefono ------------------------------------------------------------------------------------
 
+/** Il codice da inquadrare. Resta giusto anche se il computer cambia rete mentre lo si guarda. */
 async function telefono() {
+  const accendi = () => api.post('/api/telefono', { acceso: true, puzzle: puzzle?.id });
   let rete;
   try {
-    rete = await api.post('/api/telefono', { acceso: true, puzzle: puzzle?.id });
+    rete = await accendi();
   } catch (e) {
     guaio(e);
     return;
@@ -252,18 +254,32 @@ async function telefono() {
     scrivi(collegati, n ? 'Telefono collegato' : 'In attesa del telefono');
   };
   segna(stato?.telefoni);
-  const smetti = ascolta('telefoni', (e) => segna(e.collegati));
-  const qr = h('img', { src: `data:image/svg+xml;utf8,${encodeURIComponent(rete.qr || '')}`, alt: 'Codice da inquadrare con il telefono', class: 'qr' });
+  const qr = h('img', { alt: 'Codice da inquadrare con il telefono', class: 'qr' });
+  const problema = h('span', {}), nota = h('p', { class: 'nota forse' }, icona('attenzione'), problema);
+  const mostra = () => {
+    qr.hidden = collegati.hidden = !rete.qr;
+    if (rete.qr) qr.src = `data:image/svg+xml;utf8,${encodeURIComponent(rete.qr)}`;
+    nota.hidden = !rete.avviso;
+    scrivi(problema, rete.avviso || '');
+  };
+  mostra();
+  const smetti = [ascolta('telefoni', (e) => segna(e.collegati)), ascolta('stato', async () => {
+    try {
+      const ora = (await api.get('/api/stato')).rete;
+      if (!ora.acceso || (ora.indirizzo === rete.indirizzo && ora.avviso === rete.avviso)) return;
+      rete = await accendi();
+      mostra();
+    } catch { /* che Incastro non risponde lo dice già l'avviso in basso */ }
+  })];
   await dialogo({
     titolo: 'Usa il telefono sul tavolo',
     corpo: h('div', { class: 'pila', style: { gap: '14px' } },
       h('p', {}, 'Inquadra il codice con la fotocamera. Dal telefono scatti le foto dei pezzi e, quando il puzzle è risolto, vedi quale pezzo prendere e dove va.'),
-      qr, collegati,
-      rete.avviso && h('p', { class: 'nota forse' }, icona('attenzione'), h('span', {}, rete.avviso)),
+      qr, collegati, nota,
       h('p', { class: 'minuto piano' }, 'Il telefono deve stare sulla stessa rete Wi-Fi. Se Windows chiede il permesso premi «Consenti»; se ci sono caselle da spuntare, spuntale tutte.')),
     azioni: [{ testo: 'Fatto', valore: true, forte: true }],
   });
-  smetti();
+  for (const basta of smetti) basta();
 }
 
 // --- eventi --------------------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 // La soluzione: da qui si fa risolvere il puzzle, si vedono i pezzi volare al loro posto e poi si guarda com'è
 // andata, un pezzo alla volta se serve.
 
-import { avanzamento, bottone, cambia, conferma, conta, guaio, h, icona, numeroPezzo, plurale, posto, scrivi } from '../nucleo.js';
+import { avanzamento, bottone, cambia, conferma, conta, guaio, h, icona, plurale, posto, scrivi } from '../nucleo.js';
 import { Mappa } from '../mappa.js';
 import { Palco, senzaMoto } from './volo.js';
 import { Ritratto, Tavoletta, colonna, comeGira, riga, ritagliaStrato, zona } from './pezzo.js';

@@ -9,8 +9,8 @@ export function zona([x, y], { larghezza, altezza }) {
   const o = x / larghezza, v = y / altezza;
   const lato = o < 0.36 ? 'a sinistra' : o > 0.64 ? 'a destra' : '';
   const alto = v < 0.34 ? 'in alto' : v > 0.66 ? 'in basso' : '';
-  if (!lato && !alto) return 'proprio al centro';
-  if (!alto) return `${lato}, a metà altezza`;
+  if (!lato && !alto) return 'al centro';
+  if (!alto) return `${lato}, a metà`;
   return `${alto} ${lato || 'al centro'}`;
 }
 
@@ -97,7 +97,7 @@ const polare = (r, gradi) => [r * Math.sin((gradi * Math.PI) / 180), -r * Math.c
 /** Il pezzo fotografato: compare com'è sul tavolo e si gira da solo come va messo, con la freccia che dice il
  *  verso. `lato`: quanto del riquadro prende il lato di un pezzo, linguette escluse. */
 export class Ritratto {
-  constructor({ lato = 0.5, freccia = true, titolo = 'Rivedi come si gira' } = {}) {
+  constructor({ lato = 0.5, freccia = true, titolo = 'Rivedi come si gira', muto = false } = {}) {
     this.lato = lato;
     this.posto = h('span', { class: 'posto' });
     this.arco = document.createElementNS(NS, 'svg');
@@ -108,8 +108,8 @@ export class Ritratto {
     this.punta.setAttribute('class', 'punta');
     this.arco.append(this.tratto, this.punta);
     this.arco.style.display = freccia ? '' : 'none';
-    this.e = h('button', { type: 'button', class: 'ritratto', title: titolo, 'aria-label': titolo }, this.arco, this.posto);
-    this.e.addEventListener('click', () => this.gira());
+    this.e = muto ? h('span', { class: 'ritratto' }, this.arco, this.posto)
+      : h('button', { type: 'button', class: 'ritratto', title: titolo, 'aria-label': titolo, onclick: () => this.gira() }, this.arco, this.posto);
     this.g = 0;
   }
 
@@ -187,10 +187,11 @@ export class Tavoletta {
   constructor(scena, url, { larga = 304, etichetta = 'Il tavolo intero' } = {}) {
     Object.assign(this, { scena });
     this.segno = h('i', { class: 'mira', hidden: true });
-    this.e = h('div', { class: 'tavoletta', role: 'img', 'aria-label': etichetta, style: { 'aspect-ratio': `${scena.larghezza} / ${scena.altezza}` } }, this.segno);
+    this.e = h('div', { class: 'tavoletta', role: 'img', 'aria-label': etichetta, style: { 'aspect-ratio': `${scena.larghezza} / ${scena.altezza}`, '--forma': scena.larghezza / scena.altezza } }, this.segno);
     const serve = larga * Math.min(devicePixelRatio || 1, 2);
     let liv = scena.livelli - 1;
     while (liv > 0 && scena.larghezza / 2 ** liv < serve * 0.9) liv--;
+    this.liv = liv;
     livello(scena, liv, url).then((t) => this.e.prepend(t));
   }
 
@@ -200,5 +201,41 @@ export class Tavoletta {
     if (!punto) return;
     this.segno.style.left = `${(punto[0] / this.scena.larghezza) * 100}%`;
     this.segno.style.top = `${(punto[1] / this.scena.altezza) * 100}%`;
+  }
+}
+
+/** Il puzzle intero in piccolo: la figura spenta e, a colori, i pezzi già messi. */
+export class Insieme extends Tavoletta {
+  constructor(scena, figura, montato, { larga = 160, etichetta = 'Il puzzle intero' } = {}) {
+    super(scena, figura, { larga, etichetta });
+    this.messi = new Set();
+    this.sopra = h('canvas');
+    this.pronto = livello(scena, this.liv, montato).then((t) => {
+      this.colori = t;
+      this._riempi();
+    });
+  }
+
+  riempi(messi) {
+    this.messi = messi;
+    if (!this._atteso) this._atteso = requestAnimationFrame(() => this._riempi());
+  }
+
+  _riempi() {
+    this._atteso = 0;
+    if (!this.colori) return;
+    const q = 2 ** this.liv, { width: w, height: hh } = this.colori, c = this.sopra.getContext('2d');
+    this.sopra.width = w;
+    this.sopra.height = hh;
+    c.beginPath();
+    for (const k of this.messi) {
+      const p = this.scena.caselle[k].p;
+      c.moveTo(p[0] / q, p[1] / q);
+      for (let i = 2; i < p.length; i += 2) c.lineTo(p[i] / q, p[i + 1] / q);
+      c.closePath();
+    }
+    c.clip();
+    c.drawImage(this.colori, 0, 0);
+    if (!this.sopra.isConnected) this.segno.before(this.sopra);
   }
 }

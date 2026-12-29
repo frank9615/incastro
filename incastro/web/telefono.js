@@ -26,7 +26,13 @@ const senzaMoto = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const densita = () => Math.min(devicePixelRatio || 1, 3);
 
 /** Una risposta che non arriva in tempo vale come una rete caduta: un telefono non se ne accorge da solo. */
-const entro = (promessa, ms = 12000) => Promise.race([promessa, dopo(ms).then(() => { throw new Errore(MUTO); })]);
+const entro = (promessa, ms = 12000) => Promise.race([promessa, dopo(ms).then(() => { throw new Errore(MUTO); })]).then((r) => {
+  collegato(true);
+  return r;
+}, (e) => {
+  collegato(!!e.stato);
+  throw e;
+});
 /** Vero se vale la pena riprovare: non ha risposto nessuno, oppure il computer ha avuto un inciampo. */
 const passera = (e) => !(e instanceof Errore) || !e.stato || e.stato >= 500 || e.stato === 408;
 
@@ -387,6 +393,7 @@ ascolta('riaperto', () => {
   collegato(true);
   sveglia();
 });
+addEventListener('offline', () => collegato(false));
 addEventListener('online', sveglia);
 addEventListener('pageshow', (e) => e.persisted && sveglia());
 document.addEventListener('visibilitychange', () => {
@@ -435,8 +442,10 @@ ascolta('elenco', () => leggiStato().catch(() => {}));
 ascolta('stato', () => leggiStato().catch(() => {}));
 ascolta('lavoro', (e) => {
   if (e.puzzle !== puzzle?.id) return;
+  const cambiato = puzzle.lavoro?.tipo !== e.lavoro?.tipo;
   puzzle.lavoro = e.lavoro;
   qui?.lavoro?.(e.lavoro);
+  if (cambiato) rileggi();      // cominciato o finito: può volerci un'altra schermata
 });
 
 // --- pezzi della pagina ----------------------------------------------------------------------------
@@ -487,15 +496,13 @@ async function menu() {
   });
 }
 
-/** Quanto girare un pezzo, detto come lo si dice a voce. `g`: gradi in senso orario. */
+/** Quanto girare un pezzo, detto come lo si dice a voce: accanto c'è la freccia. `g`: gradi in senso orario. */
 function giro(g) {
   const a = Math.abs(g), verso = g > 0 ? 'a destra' : 'a sinistra';
   if (a < 12) return 'È già dritto';
-  if (a < 34) return `Giralo appena ${verso}`;
-  if (a < 67) return `Giralo un po’ ${verso}`;
-  if (a < 113) return `Giralo di un quarto ${verso}`;
-  if (a < 157) return `Più di un quarto ${verso}`;
-  return 'Giralo di mezzo giro';
+  if (a < 60) return `Un po’ ${verso}`;
+  if (a < 115) return `Un quarto ${verso}`;
+  return a < 158 ? 'Quasi mezzo giro' : 'Mezzo giro';
 }
 
 /** «in alto a destra»: in quale parte dell'immagine sta un punto. */
@@ -565,6 +572,28 @@ function ritrattoDi(tela, im, gradi) {
   const { c, l, a } = pulisci(tela), m = MARGINE_RITRATTO, s = Math.min((l - 2 * m) / (x1 - x0 + 1), (a - 2 * m) / (y1 - y0 + 1));
   c.imageSmoothingQuality = 'high';
   c.drawImage(g.canvas, l / 2 - ((x0 + x1 + 1) / 2) * s, a / 2 - ((y0 + y1 + 1) / 2) * s, L * s, A * s);
+}
+
+/** Cerchi attorno ai pezzi da guardare, i vicini insieme: da lontano il contorno di un pezzo è una macchia, un cerchio
+ *  no. `sagome`: contorni; `lato`: quanto è grande un pezzo. */
+function cerchi(sagome, lato) {
+  const gruppi = [];
+  for (const p of sagome) {
+    const b = scatola(p), qui_ = [b.x0, b.y0, b.x0 + b.l, b.y0 + b.a];
+    const vicini = gruppi.filter((g) => g[0] - lato < qui_[2] && qui_[0] < g[2] + lato && g[1] - lato < qui_[3] && qui_[1] < g[3] + lato);
+    for (const g of vicini) {
+      gruppi.splice(gruppi.indexOf(g), 1);
+      for (const k of [0, 1]) [qui_[k], qui_[k + 2]] = [Math.min(qui_[k], g[k]), Math.max(qui_[k + 2], g[k + 2])];
+    }
+    gruppi.push(qui_);
+  }
+  return gruppi.map(([x0, y0, x1, y1], i) => {
+    const x = (x0 + x1) / 2, y = (y0 + y1) / 2, rx = (x1 - x0) / 1.5 + 0.5 * lato, ry = (y1 - y0) / 1.5 + 0.5 * lato;
+    return { id: `cerchio${i}`, c: [x, y], testo: '', cerchio: true, p: Array.from({ length: 80 }, (_, k) => {
+      const a = (Math.PI * (k - (k % 2))) / 40;
+      return k % 2 ? y + ry * Math.sin(a) : x + rx * Math.cos(a);
+    }) };
+  });
 }
 
 /** Il segno giallo di una figurina: dove guardare adesso. Resta intero anche per un pezzo d'angolo. */
@@ -734,10 +763,12 @@ function scatta(radice) {
     prendi(await api.del(`${base()}/foto/${id}?conferma=1`));
   }
 
+  /** Vero finché la soluzione vale: cambiata una foto se ne va appena finito di ricontare. */
+  const risolto = () => puzzle.soluzione?.stato === 'pronta' && !lavora();
   /** Che cosa si perde a cambiare le foto adesso; '' se niente. */
   function daCapo() {
     const n = puzzle.montaggio.messi.length;
-    if (puzzle.soluzione?.stato !== 'pronta') return '';
+    if (!risolto()) return '';
     return `I pezzi prendono numeri nuovi e il puzzle si risolve da capo.${n ? ` Hai già messo ${plurale(n, 'pezzo', 'pezzi')}: si riparte da zero.` : ''}`;
   }
 
@@ -784,8 +815,8 @@ function scatta(radice) {
   }
 
   function disegnaTasti() {
-    const risolto = puzzle.soluzione?.stato === 'pronta', n = puzzle.foto.length + mie().length;
-    const ora = !puzzle.figura && !senzaScatola && !n ? 'scatola' : risolto ? 'risolto'
+    const n = puzzle.foto.length + mie().length;
+    const ora = !puzzle.figura && !senzaScatola && !n ? 'scatola' : risolto() ? 'risolto'
       : pronto() && puzzle.figura && (!mancano() || bastano) ? 'risolvi' : pronto() && !puzzle.figura ? 'manca' : 'scatta';
     if (ora === modo) return;
     modo = ora;
@@ -794,7 +825,7 @@ function scatta(radice) {
       primo.classList.toggle('lungo', forte.length > 10);
       return h('div', { class: 't-incastro' }, primo, bottone('Dalla galleria', { icona: 'immagini', su: galleria_ }));
     };
-    const piccoli = () => h('div', { class: 'fila' }, bottone(risolto ? 'Aggiungi foto' : 'Scatta ancora', { icona: 'fotocamera', su: scattaOra }),
+    const piccoli = () => h('div', { class: 'fila' }, bottone(ora === 'risolto' ? 'Aggiungi foto' : 'Scatta ancora', { icona: 'fotocamera', su: scattaOra }),
       bottone('Galleria', { icona: 'immagini', su: () => apri(galleria) }));
     cambia(azioni, {
       scatola: () => [bottone('La figura la metto dal computer', { quieto: true, su: () => { senzaScatola = true; disegna(); } }),
@@ -889,6 +920,7 @@ function scatta(radice) {
     const c = partenze.find((x) => x.chiave === scelta), f = puzzle.foto.find((x) => x.id === scelta || (c?.foto && x.id === c.foto));
     const copia = c?.copia || copie.get(f?.id);
     const src = scelta === 'tavolo' ? `tavolo${versione('tavolo')}` : copia?.url || f?.mini;
+    quadro.classList.toggle('via', !src);
     if (!src) return;
     if (aperta?.src !== src) {
       const questa = aperta = { src, scelta, sagome: false };
@@ -923,10 +955,12 @@ function scatta(radice) {
       if (chiusa || aperta !== questa || !mappa) return;
       const k = scelta === 'tavolo' ? 1 : questa.larghezza / s.larghezza;
       const dove_ = (p) => (k === 1 ? p : p.map((v) => v * k));
-      mappa.forme(s.pezzi.map((q, i) => ({ id: q.n ?? `f${i}`, p: dove_(q.p), testo: q.n ? String(q.n) : '', guaio: q.avviso?.tipo === 'tagliato' || (f?.avviso && q.attaccato), fuori: q.tagliato })));
+      const forme = s.pezzi.map((q, i) => ({ id: q.n ?? `f${i}`, p: dove_(q.p), testo: q.n ? String(q.n) : '', fuori: q.tagliato }));
+      const guai = forme.filter((_, i) => s.pezzi[i].avviso?.tipo === 'tagliato' || (f?.avviso && s.pezzi[i].attaccato));
+      mappa.forme([...forme, ...cerchi(guai.map((q) => q.p), s.casella || (f.lato || 140) * k)]);
       const numeri = () => (s.casella || 0) * mappa.vista.scala > 47;
       let grandi = false;
-      mappa.aspetto((q) => (q.guaio ? { bordo: GIALLO, spessore: 2.5, sopra: true, testo: grandi && q.testo }
+      mappa.aspetto((q) => (q.cerchio ? { bordo: GIALLO, spessore: 2.5, sopra: true, testo: false }
         : { bordo: q.fuori ? 'rgb(255 255 255 / 0.3)' : 'rgb(255 255 255 / 0.85)', spessore: scelta === 'tavolo' ? 1 : 1.5, testo: grandi && q.testo }));
       mappa.su('vista', () => {
         if (grandi !== numeri()) {
@@ -988,7 +1022,7 @@ function scatta(radice) {
 
 // --- schermata: risolvere --------------------------------------------------------------------------
 
-/** Mentre il computer pensa la figura si riempie, casella dopo casella, quanto è avanti davvero. */
+/** Mentre il computer pensa la figura si riempie, pezzo dopo pezzo, quanto è avanti davvero. */
 function risolvo(radice) {
   const capo = testa(), fase = h('p', { role: 'status' }), barra = avanzamento(), tela = h('canvas', { class: 't-mosaico' });
   metti(radice, capo, h('section', { class: 't-conto' }, h('h1', {}, 'Risolvo il puzzle'), fase, barra),
@@ -996,36 +1030,48 @@ function risolvo(radice) {
     h('footer', { class: 't-azioni' }, h('p', { class: 'piano' }, 'Puoi posare il telefono: il computer va avanti da solo.'),
       bottone('Ferma', { icona: 'ferma', su: async () => prendi(await api.post(`${base()}/ferma`)) })));
 
-  let im = null, caselle = [], accese = 0, meta = 0, passo = 0, quadro = null;
+  let c = null, pezzi = [], messi = 0, meta = 0, passo = 0;
   async function prepara() {
-    im = await immagine(`${base()}/anteprima.jpg?v=${puzzle.figura?.url || ''}`).catch(() => null);
-    if (!im || !tela.isConnected) return;
-    const { c, l, a } = pulisci(tela), s = Math.min((l - 32) / im.naturalWidth, (a - 32) / im.naturalHeight);
-    const L = im.naturalWidth * s, A = im.naturalHeight * s, x0 = (l - L) / 2, y0 = (a - A) / 2, lato = Math.sqrt((L * A) / 700);
-    const colonne = Math.round(L / lato), righe = Math.round(A / lato);
-    quadro = { c, s, x0, y0, w: L / colonne, a: A / righe };
-    c.globalAlpha = 0.2;
+    const [im, { caso, taglia }] = await Promise.all([immagine(`${base()}/anteprima.jpg?v=${encodeURIComponent(puzzle.figura?.url || '')}`), import('./sagome.js')]);
+    if (!tela.isConnected) return;
+    const p = pulisci(tela), k = Math.min((p.l - 32) / im.naturalWidth, (p.a - 32) / im.naturalHeight);
+    const L = im.naturalWidth * k, A = im.naturalHeight * k, x0 = (p.l - L) / 2, y0 = (p.a - A) / 2, lato = Math.max(18, Math.sqrt((L * A) / 280));
+    const colonne = Math.round(L / lato), righe = Math.round(A / lato), sx = L / colonne / 100, sy = A / righe / 100;
+    const foglio = taglia({ righe, colonne, passo: 100, seme: 4, dritti: ['su', 'giu', 'sinistra', 'destra'] });
+    pezzi = Array.from({ length: righe * colonne }, (_, i) => {
+      const [r, q] = [Math.floor(i / colonne), i % colonne], [x, y] = foglio.centro(r, q), sagoma = new Path2D();
+      sagoma.addPath(new Path2D(foglio.sagoma(r, q)), new DOMMatrix([sx, 0, 0, sy, x0 + x * sx, y0 + y * sy]));
+      return sagoma;
+    });
+    c = p.c;
+    c.globalAlpha = 0.16;
     c.drawImage(im, x0, y0, L, A);
     c.globalAlpha = 1;
-    caselle = Array.from({ length: righe * colonne }, (_, i) => [i % colonne, Math.floor(i / colonne)]);
+    c.lineWidth = 0.75;
+    c.strokeStyle = 'rgb(255 255 255 / 0.1)';
+    for (const sagoma of pezzi) c.stroke(sagoma);
+    c.strokeStyle = 'rgb(28 36 41 / 0.6)';
+    c.fillStyle = c.createPattern(im, 'no-repeat');
+    c.fillStyle.setTransform(new DOMMatrix([k, 0, 0, k, x0, y0]));
     // un ordine a caso ma sempre lo stesso: chi rientra ritrova la figura com'era
-    for (let i = caselle.length - 1, seme = 7; i; i--) {
-      seme = (seme * 16807) % 2147483647;
-      const j = seme % (i + 1);
-      [caselle[i], caselle[j]] = [caselle[j], caselle[i]];
+    const r = caso(7);
+    for (let i = pezzi.length - 1; i; i--) {
+      const j = Math.floor(r() * (i + 1));
+      [pezzi[i], pezzi[j]] = [pezzi[j], pezzi[i]];
     }
-    accese = 0;
+    messi = 0;
     accendi();
   }
   function accendi() {
     cancelAnimationFrame(passo);
-    if (!quadro || !tela.isConnected) return;
-    const { c, s, x0, y0, w, a } = quadro, fino = Math.min(caselle.length, Math.ceil(meta * caselle.length));
-    for (let k = senzaMoto() ? caselle.length : Math.max(2, Math.ceil((fino - accese) / 14)); k && accese < fino; k--) {
-      const [i, j] = caselle[accese++];
-      c.drawImage(im, (i * w) / s, (j * a) / s, w / s, a / s, x0 + i * w, y0 + j * a, w - 0.6, a - 0.6);
+    if (!c || !tela.isConnected) return;
+    const fino = Math.min(pezzi.length, Math.ceil(meta * pezzi.length));
+    for (let n = senzaMoto() ? pezzi.length : Math.max(1, Math.ceil((fino - messi) / 14)); n && messi < fino; n--) {
+      const sagoma = pezzi[messi++];
+      c.fill(sagoma);
+      c.stroke(sagoma);
     }
-    if (accese < fino) passo = requestAnimationFrame(accendi);
+    if (messi < fino) passo = requestAnimationFrame(accendi);
   }
   function lavoro(l) {
     if (!l) return;
@@ -1034,8 +1080,9 @@ function risolvo(radice) {
     meta = Math.max(meta, l.quota);
     accendi();
   }
-  prepara();
-  const gira = conCalma(prepara, 200);
+  const mosaico = () => prepara().catch(() => {});       // senza figura restano il testo e la barra
+  mosaico();
+  const gira = conCalma(mosaico, 200);
   addEventListener('resize', gira);
   tieniAcceso(true);
   return {
@@ -1061,7 +1108,7 @@ function monta(radice) {
   let scelta = null;            // null: il prossimo; altrimenti { casella }, { n } senza posto, { foto: indice }
   let scatto = null;            // la foto di «Che pezzo è?»: { url, larghezza, altezza, pezzi, stato }
   let pensa = null;             // mentre si rifanno i conti dopo un «Non entra»: { n }
-  let detto = null;             // una frase da leggere sopra la foto: { testo, tono, tasto }
+  let detto = null;             // una frase da leggere sopra la foto: { testo, tono }
   let indico = false;           // si sta cercando col dito, sul tavolo, il pezzo che si ha in mano
   let ultimo = '', ultimaVista = '', toccato = 0, chiusa = false, disegno = 0, leggibile = false;
   let visto = !!ricordo.leggi('visto');
@@ -1089,10 +1136,12 @@ function monta(radice) {
   const tNonEntra = bottone('Non entra', { su: () => nonEntra() });
   const tChe = bottone('Che pezzo è?', { icona: 'fotocamera', su: () => camera.click() });
   const tMesso = bottone('Messo', { icona: 'fatto', forte: true, su: () => messo() });
+  const tTutti = bottone('Tutti i puzzle', { icona: 'elenco', su: () => vai('#/') });
+  tTutti.hidden = true;
   tAnnulla.classList.add('t-annulla');
   tChe.classList.add('t-che');
   tMesso.classList.add('t-messo');
-  const azioni = h('footer', { class: 't-azioni' }, h('div', { class: 'fila' }, tAnnulla, tSalta, tNonEntra), h('div', { class: 'fila' }, tChe, tMesso));
+  const azioni = h('footer', { class: 't-azioni' }, h('div', { class: 'fila' }, tAnnulla, tSalta, tNonEntra, tTutti), h('div', { class: 'fila' }, tChe, tMesso));
   metti(radice, capo, cartello, buio, azioni, camera);
 
   // --- a che punto siamo, contando anche quello che il computer non sa ancora
@@ -1122,7 +1171,7 @@ function monta(radice) {
 
   /** Il pezzo di cui si parla: `gradi` com'è girato nel puzzle rispetto al tavolo, `giro` quanto girarlo adesso. */
   function attuale(p = punto()) {
-    if (indico) return { chiave: 'indico', casella: null, n: null, gradi: 0, giro: null, messo: false };
+    if (indico || scatto?.stato === 'guardo') return { chiave: indico ? 'indico' : 'guardo', casella: null, n: null, gradi: 0, giro: null, messo: false };
     const da = (casella) => {
       const q = montato.caselle[casella];
       return { chiave: `c${casella}n${q.n}`, casella, n: q.n ?? null, gradi: q.g ?? 0, giro: q.g ?? null, s: q.s, sagoma: q.p, messo: p.messi.has(casella) };
@@ -1146,6 +1195,9 @@ function monta(radice) {
     vivo = { messi: p.messi, nMessi: new Set([...p.messi].map((c) => montato.caselle[c].n)), n: a?.n ?? null, casella: a?.casella ?? null, foto: scelta?.foto ?? null };
     capo.scrivi(`${conta(p.fatti)} di ${conta(p.totale)}`);
     radice.classList.toggle('finito', fine);
+    tSalta.hidden = tNonEntra.hidden = tMesso.hidden = fine;
+    tTutti.hidden = !fine;
+    tChe.hidden = fine && !m.vuote;
     if (fine) {
       vista = 'puzzle';
       dipingiFine(p, m);
@@ -1169,12 +1221,13 @@ function monta(radice) {
     const g = a?.giro;
     if (!a) cambia(verso, 'Aspetto il computer');
     else if (indico) cambia(verso, 'Quale hai in mano?');
+    else if (a.chiave === 'guardo') cambia(verso, 'Guardo la foto');
     else if (a.n == null) cambia(verso, 'Questo non lo riconosco');
     else if (a.casella == null) cambia(verso, 'Non so ancora dove va');
     else cambia(verso, g != null && Math.abs(g) >= 12 && icona(g > 0 ? 'gira' : 'annulla'), g != null ? giro(g) : '');
     if (a?.sagoma) sagomaDi(ritratto, a.sagoma);
     else pulisci(ritratto);
-    if (!a || indico) return;
+    if (!a || (a.n == null && !a.foto)) return;
     const chi = a.chiave, da = a.n == null ? ritaglioFoto(a.foto) : immagine(ritaglio(a.n));
     Promise.resolve(da).then((im) => {
       if (ultimo !== chi || !im || chiusa) return;
@@ -1223,15 +1276,14 @@ function monta(radice) {
       pulisci(ritratto);
     }
     tAnnulla.disabled = !p.messi.size;
-    tSalta.disabled = tNonEntra.disabled = tMesso.disabled = true;
     tChe.disabled = false;
   }
 
   function dipingiNota(a) {
     let d = detto;
-    if (!d && !visto && !scelta && !scatto && vista === 'tavolo') d = { testo: 'Cerca sul tavolo il pezzo cerchiato, giralo come lo vedi in alto e mettilo.' };
+    if (!visto && !scelta && !scatto && vista === 'tavolo' && (!d || d.inizio)) d = { testo: `${d ? `${d.testo} ` : ''}Cerca sul tavolo il pezzo cerchiato, giralo come lo vedi in alto e mettilo.` };
     if (indico) d = { testo: leggibile ? 'Adesso tocca il pezzo.' : 'Tocca il punto del tavolo da cui lo hai preso.' };
-    else if (!d && a?.foto && a.n == null) d = { testo: 'Non è fra i pezzi numerati, o si vede male. Mettilo da solo su un fondo di un colore e rifai la foto.', tono: 'forse' };
+    else if (!d && a?.foto && a.n == null) d = { testo: 'Si vede male, oppure non è fra i pezzi numerati. Rifai la foto più da vicino.', tono: 'forse' };
     else if (!d && a && a.n != null && a.casella == null) d = { testo: `Per il ${a.n} non ho ancora trovato il posto. Mettilo da parte: torna buono alla fine.`, tono: 'forse' };
     else if (!d && a?.forse) d = { testo: `Mi sembra il ${a.n}, ma non sono sicuro. Confrontalo con la figura in alto.`, tono: 'forse' };
     else if (!d && a?.messo) d = { testo: `Il ${a.n} risulta già messo.` };
@@ -1342,6 +1394,22 @@ function monta(radice) {
         e.classList.toggle('attivo', i === vivo.foto);
         e.classList.toggle('fatto', q.casella != null && vivo.messi.has(q.casella));
       });
+      appoggia();
+    }
+  }
+
+  /** I numeri sopra la foto appena scattata, ognuno sul suo pezzo. Se due si coprono resta il più utile: l'altro
+   *  ricompare ingrandendo, e il suo pezzo si può toccare lo stesso. */
+  function appoggia() {
+    if (!scatto?.tag || !mappe.scatto) return;
+    const utile = (i) => (i === vivo.foto ? 3 : scatto.tag[i].classList.contains('fatto') ? 0 : scatto.pezzi[i].n ? 2 : 1);
+    const presi = [];
+    for (const i of [...scatto.tag.keys()].sort((a, b) => utile(b) - utile(a))) {
+      const [x, y] = mappe.scatto.schermo(...scatto.pezzi[i].c), e = scatto.tag[i], largo = 4.4 * e.textContent.length + 6;
+      const libero = presi.every(([X, Y, L]) => Math.abs(X - x) >= L + largo || Math.abs(Y - y) >= 20);
+      if (libero) presi.push([x, y, largo]);
+      e.style.visibility = libero ? '' : 'hidden';
+      e.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
     }
   }
 
@@ -1595,10 +1663,7 @@ function monta(radice) {
         detto = null;
         dipingi();
       });
-      m.su('vista', () => questo.tag?.forEach((e, i) => {
-        const [x, y] = m.schermo(...questo.pezzi[i].c);
-        e.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
-      }));
+      m.su('vista', appoggia);
       dipingi();
       const r = await entro(api.carica(`${base()}/riconosci`, blob, { nome: 'che-pezzo.jpg' }), 90000);
       if (scatto !== questo || chiusa) return;
@@ -1615,8 +1680,7 @@ function monta(radice) {
       scelta = { foto: Math.max(0, cercato >= 0 ? cercato : primo) };
       const ignoti = questo.pezzi.filter((q) => q.n == null).length;
       if (cercato >= 0 && questo.pezzi.length > 1) detto = { testo: `Eccolo: il ${questo.pezzi[cercato].n} è questo.` };
-      else if (ignoti && questo.pezzi.length > 1) detto = { testo: `${plurale(questo.pezzi.length, 'pezzo', 'pezzi')}, ${ignoti === 1 ? 'uno non lo riconosco' : `${ignoti} non li riconosco`}. Tocca quello che vuoi mettere.` };
-      else if (questo.pezzi.length > 1) detto = { testo: `${conta(questo.pezzi.length)} pezzi. Tocca quello che vuoi mettere.` };
+      else if (questo.pezzi.length > 1) detto = { testo: `${conta(questo.pezzi.length)} pezzi${ignoti ? `, ${ignoti} senza numero` : ''}. Tocca il tuo.` };
       ultimaVista = '';
       dipingi();
     } catch (e) {
@@ -1701,6 +1765,11 @@ function monta(radice) {
     },
     attuale: () => (montato ? attuale() : null),
     mostra: (n) => montato && scegliPezzo(n),
+    /** Il computer ha appena finito di risolvere: si dice com'è andata, una volta. */
+    risolto() {
+      const { sicuri, dubbi, probabili } = puzzle.soluzione, incerti = dubbi + probabili;
+      detto = { testo: `Risolto: ${conta(sicuri)} pezzi sicuri${incerti ? `, ${conta(incerti)} da provare` : ''}.`, inizio: true };
+    },
     smonta() {
       chiusa = true;
       chiudiScatto();
@@ -1831,8 +1900,7 @@ function mostra() {
     schermo.replaceChildren();
     qui = { tipo, id };
     Object.assign(qui, SCHERMATE[tipo](schermo));
-    const s = puzzle?.soluzione;
-    if (prima === 'risolvo' && tipo === 'monta') avviso(`Risolto: ${conta(s.sicuri)} pezzi sicuri${s.dubbi + s.probabili ? `, ${conta(s.dubbi + s.probabili)} da provare` : ''}.`);
+    if (prima === 'risolvo' && tipo === 'monta') qui.risolto();
   }
   document.title = puzzle ? `${puzzle.nome || 'Puzzle'} · Incastro` : 'Incastro';
   qui.aggiorna?.();

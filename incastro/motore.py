@@ -108,15 +108,20 @@ class Motore:
         self.chiedi(puzzle, SOLUZIONE)
 
     def ferma(self, puzzle: Puzzle, solo: str | None = None) -> None:
-        """Ferma i lavori di questo puzzle, o solo quelli di un tipo."""
+        """Ferma i lavori di questo puzzle, o solo quelli di un tipo. Si vede subito, anche se il conto in corso ci
+        mette ancora qualche secondo ad accorgersene."""
         with self._cambio:
             via = [k for k in self._attesa if k[0] == puzzle.id and solo in (None, k[1])]
             for k in via:
                 del self._attesa[k]
-            if self._corrente and self._corrente[0] == puzzle.id and solo in (None, self._corrente[1]):
+            al_lavoro = self._corrente and self._corrente[0] == puzzle.id and solo in (None, self._corrente[1])
+            if al_lavoro:
                 self._annulla.set()
+                via.append(self._corrente)
         for _, tipo in via:
             self._fermato(puzzle, tipo)
+        if al_lavoro and self.lavori.pop(puzzle.id, None):
+            self.evento("lavoro", {"puzzle": puzzle.id, "lavoro": None})
 
     def occupato(self, puzzle: Puzzle) -> bool:
         with self._cambio:

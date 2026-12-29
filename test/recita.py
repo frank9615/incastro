@@ -5,6 +5,7 @@ Servono a provare tutto quello che ci sta attorno (coda, stati, file, pagine) se
 
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -103,7 +104,7 @@ class Passi:
     def tavolo(self, r, cartella, avanza) -> tavolo.Tavolo:
         t = tavolo.Tavolo(r)
         tavolo.piramide(np.full((t.altezza, t.larghezza, 3), (90, 110, 60), np.uint8), cartella)
-        (cartella / "di").write_text(str(len(r.pezzi)))
+        (cartella / "tavolo.json").write_text(json.dumps({"larghezza": t.larghezza, "altezza": t.altezza, "pezzi": len(r.pezzi)}))
         return t
 
 

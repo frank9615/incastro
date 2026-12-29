@@ -127,7 +127,8 @@ def bloccato_da_windows() -> bool:
 def avviso(indirizzo: str | None, vpn: str | None) -> str | None:
     """Una frase se qualcosa può impedire al telefono di collegarsi."""
     if indirizzo is None:
-        return "Questo computer non è collegato a una rete: accendi il Wi-Fi o attacca il cavo, poi riprova."
+        return ("Questo computer non è collegato a una rete. Accendi il Wi-Fi o attacca il cavo: il codice compare "
+                "da solo.")
     if vpn:
         return f"È accesa una VPN ({vpn}) che può bloccare il telefono. Se non si collega, spegnila mentre usi Incastro."
     if bloccato_da_windows():

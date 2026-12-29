@@ -46,8 +46,8 @@ class Strumento:
 
 @dataclass
 class ServerMCP:
-    """`apri` dice su che cosa lavorare: riceve l'id che sta nell'indirizzo (o None) e quello che restituisce è il
-    primo argomento di ogni strumento. `prima` viene avvisata appena uno strumento sta per partire."""
+    """`apri` dice su che cosa lavorare: riceve l'id che sta nell'indirizzo (o None) e quello che restituisce
+    è il primo argomento di ogni strumento. `prima` viene avvisata appena uno strumento sta per partire."""
     nome: str
     versione: str
     istruzioni: str = ""
@@ -58,7 +58,8 @@ class ServerMCP:
     def strumento(self, nome: str, descrizione: str = "", proprieta: dict | None = None,
                   obbligatori: list[str] | None = None, *, solo_lettura: bool = True,
                   racconto: Callable[[dict], str] | str = ""):
-        """Registra una funzione come strumento. Senza descrizione, Claude legge la docstring della funzione."""
+        """Registra una funzione come strumento. Senza descrizione, Claude legge la docstring della
+        funzione."""
         schema = {"type": "object", "properties": proprieta or {}, "required": obbligatori or [],
                   "additionalProperties": False}
 
@@ -136,8 +137,8 @@ _CLASSI = {"integer": int, "number": (int, float), "string": str, "boolean": boo
 
 
 def _sistema(v: Any, schema: dict, dove: str) -> Any:
-    """Controlla un argomento e lo raddrizza quando si capisce lo stesso (un numero solo al posto di una lista,
-    un numero scritto fra virgolette). Se non si capisce, dice che cosa serviva."""
+    """Controlla un argomento e lo raddrizza quando si capisce lo stesso (un numero solo al posto di una
+    lista, un numero scritto fra virgolette). Se non si capisce, dice che cosa serviva."""
     tipo, nome = schema.get("type"), f"«{dove}»" if dove else "Gli argomenti"
     if tipo == "array" and not isinstance(v, list):
         v = [v]
