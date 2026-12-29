@@ -26,7 +26,13 @@ const senzaMoto = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const densita = () => Math.min(devicePixelRatio || 1, 3);
 
 /** Una risposta che non arriva in tempo vale come una rete caduta: un telefono non se ne accorge da solo. */
-const entro = (promessa, ms = 12000) => Promise.race([promessa, dopo(ms).then(() => { throw new Errore(MUTO); })]);
+const entro = (promessa, ms = 12000) => Promise.race([promessa, dopo(ms).then(() => { throw new Errore(MUTO); })]).then((r) => {
+  collegato(true);
+  return r;
+}, (e) => {
+  collegato(!!e.stato);
+  throw e;
+});
 /** Vero se vale la pena riprovare: non ha risposto nessuno, oppure il computer ha avuto un inciampo. */
 const passera = (e) => !(e instanceof Errore) || !e.stato || e.stato >= 500 || e.stato === 408;
 
@@ -387,6 +393,7 @@ ascolta('riaperto', () => {
   collegato(true);
   sveglia();
 });
+addEventListener('offline', () => collegato(false));
 addEventListener('online', sveglia);
 addEventListener('pageshow', (e) => e.persisted && sveglia());
 document.addEventListener('visibilitychange', () => {
@@ -487,15 +494,13 @@ async function menu() {
   });
 }
 
-/** Quanto girare un pezzo, detto come lo si dice a voce. `g`: gradi in senso orario. */
+/** Quanto girare un pezzo, detto come lo si dice a voce: accanto c'è la freccia. `g`: gradi in senso orario. */
 function giro(g) {
   const a = Math.abs(g), verso = g > 0 ? 'a destra' : 'a sinistra';
   if (a < 12) return 'È già dritto';
-  if (a < 34) return `Giralo appena ${verso}`;
-  if (a < 67) return `Giralo un po’ ${verso}`;
-  if (a < 113) return `Giralo di un quarto ${verso}`;
-  if (a < 157) return `Più di un quarto ${verso}`;
-  return 'Giralo di mezzo giro';
+  if (a < 60) return `Un po’ ${verso}`;
+  if (a < 115) return `Un quarto ${verso}`;
+  return a < 158 ? 'Quasi mezzo giro' : 'Mezzo giro';
 }
 
 /** «in alto a destra»: in quale parte dell'immagine sta un punto. */
@@ -565,6 +570,28 @@ function ritrattoDi(tela, im, gradi) {
   const { c, l, a } = pulisci(tela), m = MARGINE_RITRATTO, s = Math.min((l - 2 * m) / (x1 - x0 + 1), (a - 2 * m) / (y1 - y0 + 1));
   c.imageSmoothingQuality = 'high';
   c.drawImage(g.canvas, l / 2 - ((x0 + x1 + 1) / 2) * s, a / 2 - ((y0 + y1 + 1) / 2) * s, L * s, A * s);
+}
+
+/** Cerchi attorno ai pezzi da guardare, i vicini insieme: da lontano il contorno di un pezzo è una macchia, un cerchio
+ *  no. `sagome`: contorni; `lato`: quanto è grande un pezzo. */
+function cerchi(sagome, lato) {
+  const gruppi = [];
+  for (const p of sagome) {
+    const b = scatola(p), qui_ = [b.x0, b.y0, b.x0 + b.l, b.y0 + b.a];
+    const vicini = gruppi.filter((g) => g[0] - lato < qui_[2] && qui_[0] < g[2] + lato && g[1] - lato < qui_[3] && qui_[1] < g[3] + lato);
+    for (const g of vicini) {
+      gruppi.splice(gruppi.indexOf(g), 1);
+      for (const k of [0, 1]) [qui_[k], qui_[k + 2]] = [Math.min(qui_[k], g[k]), Math.max(qui_[k + 2], g[k + 2])];
+    }
+    gruppi.push(qui_);
+  }
+  return gruppi.map(([x0, y0, x1, y1], i) => {
+    const x = (x0 + x1) / 2, y = (y0 + y1) / 2, rx = (x1 - x0) / 1.5 + 0.5 * lato, ry = (y1 - y0) / 1.5 + 0.5 * lato;
+    return { id: `cerchio${i}`, c: [x, y], testo: '', cerchio: true, p: Array.from({ length: 80 }, (_, k) => {
+      const a = (Math.PI * (k - (k % 2))) / 40;
+      return k % 2 ? y + ry * Math.sin(a) : x + rx * Math.cos(a);
+    }) };
+  });
 }
 
 /** Il segno giallo di una figurina: dove guardare adesso. Resta intero anche per un pezzo d'angolo. */
@@ -889,6 +916,7 @@ function scatta(radice) {
     const c = partenze.find((x) => x.chiave === scelta), f = puzzle.foto.find((x) => x.id === scelta || (c?.foto && x.id === c.foto));
     const copia = c?.copia || copie.get(f?.id);
     const src = scelta === 'tavolo' ? `tavolo${versione('tavolo')}` : copia?.url || f?.mini;
+    quadro.classList.toggle('via', !src);
     if (!src) return;
     if (aperta?.src !== src) {
       const questa = aperta = { src, scelta, sagome: false };
@@ -923,10 +951,12 @@ function scatta(radice) {
       if (chiusa || aperta !== questa || !mappa) return;
       const k = scelta === 'tavolo' ? 1 : questa.larghezza / s.larghezza;
       const dove_ = (p) => (k === 1 ? p : p.map((v) => v * k));
-      mappa.forme(s.pezzi.map((q, i) => ({ id: q.n ?? `f${i}`, p: dove_(q.p), testo: q.n ? String(q.n) : '', guaio: q.avviso?.tipo === 'tagliato' || (f?.avviso && q.attaccato), fuori: q.tagliato })));
+      const forme = s.pezzi.map((q, i) => ({ id: q.n ?? `f${i}`, p: dove_(q.p), testo: q.n ? String(q.n) : '', fuori: q.tagliato }));
+      const guai = forme.filter((_, i) => s.pezzi[i].avviso?.tipo === 'tagliato' || (f?.avviso && s.pezzi[i].attaccato));
+      mappa.forme([...forme, ...cerchi(guai.map((q) => q.p), s.casella || (f.lato || 140) * k)]);
       const numeri = () => (s.casella || 0) * mappa.vista.scala > 47;
       let grandi = false;
-      mappa.aspetto((q) => (q.guaio ? { bordo: GIALLO, spessore: 2.5, sopra: true, testo: grandi && q.testo }
+      mappa.aspetto((q) => (q.cerchio ? { bordo: GIALLO, spessore: 2.5, sopra: true, testo: false }
         : { bordo: q.fuori ? 'rgb(255 255 255 / 0.3)' : 'rgb(255 255 255 / 0.85)', spessore: scelta === 'tavolo' ? 1 : 1.5, testo: grandi && q.testo }));
       mappa.su('vista', () => {
         if (grandi !== numeri()) {
@@ -1089,10 +1119,12 @@ function monta(radice) {
   const tNonEntra = bottone('Non entra', { su: () => nonEntra() });
   const tChe = bottone('Che pezzo è?', { icona: 'fotocamera', su: () => camera.click() });
   const tMesso = bottone('Messo', { icona: 'fatto', forte: true, su: () => messo() });
+  const tTutti = bottone('Tutti i puzzle', { icona: 'elenco', su: () => vai('#/') });
+  tTutti.hidden = true;
   tAnnulla.classList.add('t-annulla');
   tChe.classList.add('t-che');
   tMesso.classList.add('t-messo');
-  const azioni = h('footer', { class: 't-azioni' }, h('div', { class: 'fila' }, tAnnulla, tSalta, tNonEntra), h('div', { class: 'fila' }, tChe, tMesso));
+  const azioni = h('footer', { class: 't-azioni' }, h('div', { class: 'fila' }, tAnnulla, tSalta, tNonEntra, tTutti), h('div', { class: 'fila' }, tChe, tMesso));
   metti(radice, capo, cartello, buio, azioni, camera);
 
   // --- a che punto siamo, contando anche quello che il computer non sa ancora
@@ -1122,7 +1154,7 @@ function monta(radice) {
 
   /** Il pezzo di cui si parla: `gradi` com'è girato nel puzzle rispetto al tavolo, `giro` quanto girarlo adesso. */
   function attuale(p = punto()) {
-    if (indico) return { chiave: 'indico', casella: null, n: null, gradi: 0, giro: null, messo: false };
+    if (indico || scatto?.stato === 'guardo') return { chiave: indico ? 'indico' : 'guardo', casella: null, n: null, gradi: 0, giro: null, messo: false };
     const da = (casella) => {
       const q = montato.caselle[casella];
       return { chiave: `c${casella}n${q.n}`, casella, n: q.n ?? null, gradi: q.g ?? 0, giro: q.g ?? null, s: q.s, sagoma: q.p, messo: p.messi.has(casella) };
@@ -1146,6 +1178,9 @@ function monta(radice) {
     vivo = { messi: p.messi, nMessi: new Set([...p.messi].map((c) => montato.caselle[c].n)), n: a?.n ?? null, casella: a?.casella ?? null, foto: scelta?.foto ?? null };
     capo.scrivi(`${conta(p.fatti)} di ${conta(p.totale)}`);
     radice.classList.toggle('finito', fine);
+    tSalta.hidden = tNonEntra.hidden = tMesso.hidden = fine;
+    tTutti.hidden = !fine;
+    tChe.hidden = fine && !m.vuote;
     if (fine) {
       vista = 'puzzle';
       dipingiFine(p, m);
@@ -1169,12 +1204,13 @@ function monta(radice) {
     const g = a?.giro;
     if (!a) cambia(verso, 'Aspetto il computer');
     else if (indico) cambia(verso, 'Quale hai in mano?');
+    else if (a.chiave === 'guardo') cambia(verso, 'Guardo la foto');
     else if (a.n == null) cambia(verso, 'Questo non lo riconosco');
     else if (a.casella == null) cambia(verso, 'Non so ancora dove va');
     else cambia(verso, g != null && Math.abs(g) >= 12 && icona(g > 0 ? 'gira' : 'annulla'), g != null ? giro(g) : '');
     if (a?.sagoma) sagomaDi(ritratto, a.sagoma);
     else pulisci(ritratto);
-    if (!a || indico) return;
+    if (!a || (a.n == null && !a.foto)) return;
     const chi = a.chiave, da = a.n == null ? ritaglioFoto(a.foto) : immagine(ritaglio(a.n));
     Promise.resolve(da).then((im) => {
       if (ultimo !== chi || !im || chiusa) return;
@@ -1223,7 +1259,6 @@ function monta(radice) {
       pulisci(ritratto);
     }
     tAnnulla.disabled = !p.messi.size;
-    tSalta.disabled = tNonEntra.disabled = tMesso.disabled = true;
     tChe.disabled = false;
   }
 
@@ -1231,7 +1266,7 @@ function monta(radice) {
     let d = detto;
     if (!d && !visto && !scelta && !scatto && vista === 'tavolo') d = { testo: 'Cerca sul tavolo il pezzo cerchiato, giralo come lo vedi in alto e mettilo.' };
     if (indico) d = { testo: leggibile ? 'Adesso tocca il pezzo.' : 'Tocca il punto del tavolo da cui lo hai preso.' };
-    else if (!d && a?.foto && a.n == null) d = { testo: 'Non è fra i pezzi numerati, o si vede male. Mettilo da solo su un fondo di un colore e rifai la foto.', tono: 'forse' };
+    else if (!d && a?.foto && a.n == null) d = { testo: 'Si vede male, oppure non è fra i pezzi numerati. Rifai la foto più da vicino.', tono: 'forse' };
     else if (!d && a && a.n != null && a.casella == null) d = { testo: `Per il ${a.n} non ho ancora trovato il posto. Mettilo da parte: torna buono alla fine.`, tono: 'forse' };
     else if (!d && a?.forse) d = { testo: `Mi sembra il ${a.n}, ma non sono sicuro. Confrontalo con la figura in alto.`, tono: 'forse' };
     else if (!d && a?.messo) d = { testo: `Il ${a.n} risulta già messo.` };
@@ -1342,6 +1377,22 @@ function monta(radice) {
         e.classList.toggle('attivo', i === vivo.foto);
         e.classList.toggle('fatto', q.casella != null && vivo.messi.has(q.casella));
       });
+      appoggia();
+    }
+  }
+
+  /** I numeri sopra la foto appena scattata, ognuno sul suo pezzo. Se due si coprono resta il più utile: l'altro
+   *  ricompare ingrandendo, e il suo pezzo si può toccare lo stesso. */
+  function appoggia() {
+    if (!scatto?.tag || !mappe.scatto) return;
+    const utile = (i) => (i === vivo.foto ? 3 : scatto.tag[i].classList.contains('fatto') ? 0 : scatto.pezzi[i].n ? 2 : 1);
+    const presi = [];
+    for (const i of [...scatto.tag.keys()].sort((a, b) => utile(b) - utile(a))) {
+      const [x, y] = mappe.scatto.schermo(...scatto.pezzi[i].c), e = scatto.tag[i], largo = 4.4 * e.textContent.length + 6;
+      const libero = presi.every(([X, Y, L]) => Math.abs(X - x) >= L + largo || Math.abs(Y - y) >= 20);
+      if (libero) presi.push([x, y, largo]);
+      e.style.visibility = libero ? '' : 'hidden';
+      e.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
     }
   }
 
@@ -1595,10 +1646,7 @@ function monta(radice) {
         detto = null;
         dipingi();
       });
-      m.su('vista', () => questo.tag?.forEach((e, i) => {
-        const [x, y] = m.schermo(...questo.pezzi[i].c);
-        e.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
-      }));
+      m.su('vista', appoggia);
       dipingi();
       const r = await entro(api.carica(`${base()}/riconosci`, blob, { nome: 'che-pezzo.jpg' }), 90000);
       if (scatto !== questo || chiusa) return;
@@ -1615,8 +1663,7 @@ function monta(radice) {
       scelta = { foto: Math.max(0, cercato >= 0 ? cercato : primo) };
       const ignoti = questo.pezzi.filter((q) => q.n == null).length;
       if (cercato >= 0 && questo.pezzi.length > 1) detto = { testo: `Eccolo: il ${questo.pezzi[cercato].n} è questo.` };
-      else if (ignoti && questo.pezzi.length > 1) detto = { testo: `${plurale(questo.pezzi.length, 'pezzo', 'pezzi')}, ${ignoti === 1 ? 'uno non lo riconosco' : `${ignoti} non li riconosco`}. Tocca quello che vuoi mettere.` };
-      else if (questo.pezzi.length > 1) detto = { testo: `${conta(questo.pezzi.length)} pezzi. Tocca quello che vuoi mettere.` };
+      else if (questo.pezzi.length > 1) detto = { testo: `${conta(questo.pezzi.length)} pezzi${ignoti ? `, ${ignoti} senza numero` : ''}. Tocca il tuo.` };
       ultimaVista = '';
       dipingi();
     } catch (e) {

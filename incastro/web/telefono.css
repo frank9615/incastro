@@ -288,11 +288,14 @@ body.tel {
   --tinta: var(--penna);
 }
 
-.tel .t-incastro .bottone:active {
+.tel .t-incastro .bottone:not(:disabled):active {
   --tinta: var(--penna-velo);
+
+  background: none;
+  transform: none;
 }
 
-.tel .t-incastro .bottone.forte:active {
+.tel .t-incastro .bottone.forte:not(:disabled):active {
   --tinta: var(--penna-scura);
 }
 
@@ -607,8 +610,9 @@ body.tel {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-height: 22px;
   margin-top: 11px;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 500;
   line-height: 1.25;
 }
@@ -777,7 +781,9 @@ body.tel {
   top: 0;
   left: 0;
   z-index: 1;
-  font-size: 15px;
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 14px;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
   pointer-events: none;
 }
@@ -825,6 +831,20 @@ body.tel {
   min-height: 64px;
   font-size: 24px;
   font-weight: 600;
+}
+
+/* tutto a posto: resta la figura, e i tasti che servivano a montare se ne vanno */
+.t-monta.finito .t-pezzo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.t-monta.finito .t-ritratto,
+.t-monta .fila:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.t-monta.finito .t-verso {
+  flex-wrap: wrap;
 }
 
 /* Fogli dal basso ----------------------------------------------------------------------------- */
