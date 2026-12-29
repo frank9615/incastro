@@ -625,7 +625,12 @@ button.numero:hover {
   border-bottom: 1px solid var(--filo);
 }
 
+.testata nav {
+  grid-column: 2;
+}
+
 .testata > .destra {
+  grid-column: 3;
   justify-self: end;
   display: flex;
   gap: 8px;
@@ -870,6 +875,10 @@ button.numero:hover {
 
   .testata {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .testata > .destra {
+    grid-column: 2;
   }
 
   .testata nav {

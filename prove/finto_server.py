@@ -12,7 +12,6 @@ import threading
 import time
 from pathlib import Path
 
-import segno
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -22,6 +21,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from incastro import disegni, guida, raccolta
+from incastro import rete as rete_vera
 from incastro.motore import Motore, NonPronto
 from incastro.progetto import Archivio, FotoIllegibile
 
@@ -81,7 +81,7 @@ def scheda(p):
 def _rete():
     url = "http://192.168.1.36:8377/t?k=esempio"
     return {"acceso": rete["acceso"], "indirizzo": "192.168.1.36", "telefono": url,
-            "qr": segno.make(url, error="m").svg_inline(scale=6, border=3, omitsize=False, svgns=True), "avviso": None}
+            "qr": rete_vera.qr(url), "avviso": None}
 
 
 async def stato(r):
