@@ -36,7 +36,8 @@ def licenze():
             testo = f.suffix in ("", ".txt", ".md", ".rst") and "fonts" not in f.parts
             if testo and re.search("licen[sc]e|copying|notice", f.name, re.IGNORECASE):
                 file.append((str(libreria.locate_file(f)), "/".join(["licenze", nome, *f.parts[1:-1]])))
-    return file + [(str(f), "licenze/python") for f in Path(sys.base_prefix).glob("LICENSE*")]
+    python = Path(sys.base_prefix)      # su Windows la licenza sta qui, sul Mac accanto alle librerie di Python
+    return file + [(str(f), "licenze/python") for dove in ("LICENSE*", "lib/python3*/LICENSE*") for f in python.glob(dove)]
 
 
 a = Analysis(
