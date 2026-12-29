@@ -137,8 +137,12 @@ export function monta(radice, ctx) {
   /** Che cosa si perde a cambiare le foto adesso; '' se niente. */
   function daCapo() {
     const n = p.montaggio.fatti;
-    if (n) return `Hai già messo ${plurale(n, 'pezzo', 'pezzi')}. Se cambi le foto i pezzi prendono numeri nuovi e il montaggio riparte da capo.`;
-    return p.soluzione?.stato === 'pronta' ? 'Il puzzle è già risolto: con altre foto i pezzi prendono numeri nuovi e va risolto da capo.' : '';
+    if (n) {
+      return `Hai già messo ${plurale(n, 'pezzo', 'pezzi')}. Se cambi le foto i pezzi prendono numeri nuovi `
+        + 'e il montaggio riparte da capo.';
+    }
+    return p.soluzione?.stato === 'pronta'
+      ? 'Il puzzle è già risolto: con altre foto i pezzi prendono numeri nuovi e va risolto da capo.' : '';
   }
 
   const chiedi = (testo) => conferma({ titolo: 'Aggiungo queste foto?', si: 'Aggiungi e ricomincia', no: 'Lascia com’è', pericolo: true,
@@ -174,7 +178,8 @@ export function monta(radice, ctx) {
       await ctx.del(`foto/${f.id}`);
     } catch (e) {
       if (!e.conferma) throw e;
-      if (!await conferma({ titolo: 'Elimino questa foto?', si: 'Elimina e ricomincia', no: 'Tienila', pericolo: true, testo: e.message })) return;
+      if (!await conferma({ titolo: 'Elimino questa foto?', si: 'Elimina e ricomincia', no: 'Tienila', pericolo: true,
+        testo: e.message })) return;
       await ctx.del(`foto/${f.id}?conferma=1`);
     }
     arrivate.delete(f.id);
@@ -261,7 +266,8 @@ export function monta(radice, ctx) {
     if (prima.dataset.figura === chiave) return;
     prima.dataset.figura = chiave;
     const lato = (i) => Math.hypot(...[0, 1].map((k) => f.angoli[i][k] - f.angoli[(i + 1) % 4][k]));
-    cambia(prima, consigli(f && { href: `${ctx.base}/anteprima.jpg?v=${p.aggiornato}`, larghezza: lato(0) + lato(2), altezza: lato(1) + lato(3) }));
+    cambia(prima, consigli(f && { href: `${ctx.base}/anteprima.jpg?v=${p.aggiornato}`,
+      larghezza: lato(0) + lato(2), altezza: lato(1) + lato(3) }));
   }
 
   function sgombra(tranne = null) {
@@ -292,9 +298,9 @@ export function monta(radice, ctx) {
 
   /** Quanto della scena è coperto: la scheda di un pezzo e, sopra, la frase. */
   function margini() {
-    const largo = STRETTA.matches, m = 14;
-    if (!scheda.hidden) return largo ? { sopra: scheda.offsetHeight + 20, destra: m, sotto: m, sinistra: m } : { sopra: m, destra: m, sotto: m, sinistra: 280 };
-    return { sopra: guida.hidden ? m : 62, destra: m, sotto: m, sinistra: m };
+    const m = 14, tutti = { sopra: m, destra: m, sotto: m, sinistra: m };
+    if (scheda.hidden) return { ...tutti, sopra: guida.hidden ? m : 62 };
+    return STRETTA.matches ? { ...tutti, sopra: scheda.offsetHeight + 20 } : { ...tutti, sinistra: 280 };
   }
   const riordina = () => aperta?.mappa?.bordi(margini());
   STRETTA.addEventListener('change', riordina);
@@ -320,7 +326,9 @@ export function monta(radice, ctx) {
       if (mappa.vista.scala > 1.5 * Math.min(mappa.vista.larghezza / larghezza, mappa.vista.altezza / altezza)) intera(questa);
     });
     // chi la sposta o la ingrandisce la sta guardando: non gliela si cambia sotto
-    for (const tipo of ['pointerdown', 'wheel', 'keydown']) questa.tela.addEventListener(tipo, () => { questa.toccata = true; }, { passive: true });
+    for (const tipo of ['pointerdown', 'wheel', 'keydown']) {
+      questa.tela.addEventListener(tipo, () => { questa.toccata = true; }, { passive: true });
+    }
     if (scelta === f.id) setTimeout(intera, 400, questa);
     vesti(questa);
   }
@@ -395,7 +403,8 @@ export function monta(radice, ctx) {
   function illumina() {
     const ids = luce.ids.filter((n) => aperta.perNumero.has(n));
     if (!ids.length) {
-      luce = null;
+      togliLuce();
+      disegnaGuida();
       return;
     }
     aperta.mappa.velo(luce.insieme);
@@ -455,7 +464,8 @@ export function monta(radice, ctx) {
     } else avviso(`Il pezzo ${cerca.value.trim()} non c’è: i numeri vanno da 1 a ${quanti}.`, { male: true });
   }
 
-  ctx.su('evidenzia', (e) => evidenzia(e.pezzi, e.pezzi.length === 1 ? `Il pezzo ${e.pezzi[0]}` : `${e.pezzi.length} pezzi`));
+  ctx.su('evidenzia', ({ pezzi }) => pezzi.length > 0 && evidenzia(pezzi, pezzi.length === 1 ? `Il pezzo ${pezzi[0]}`
+    : pezzi.length < 5 ? `I pezzi ${pezzi.slice(0, -1).join(', ')} e ${pezzi.at(-1)}` : `${pezzi.length} pezzi`));
 
   // --- la frase in alto e la scheda del pezzo -----------------------------------------------------
 
@@ -535,25 +545,29 @@ export function monta(radice, ctx) {
   function disegnaGuasti() {
     const note = [], r = p.raccolta;
     // quelle non arrivate si raccontano per motivo: se si spegne il server non si ripete dodici volte la stessa frase
-    const motivi = Map.groupBy ? Map.groupBy(arrivi.ferme, (v) => v.errore) : arrivi.ferme.reduce((m, v) => m.set(v.errore, [...(m.get(v.errore) || []), v]), new Map());
+    const motivi = new Map();
+    for (const v of arrivi.ferme) motivi.set(v.errore, [...(motivi.get(v.errore) || []), v]);
     for (const [motivo, voci] of motivi) {
       const nomi = voci.slice(0, 2).map((v) => v.nome).join(', ') + (voci.length > 2 ? ` e altre ${voci.length - 2}` : '');
       const definitivo = voci.every((v) => v.codice === 415 || v.codice === 413);
-      note.push({ chiave: motivo + nomi, titolo: voci.length === 1 ? 'Una foto non è arrivata' : `${voci.length} foto non sono arrivate`, testo: motivo, nomi,
+      note.push({ chiave: motivo + nomi, testo: motivo, nomi,
+        titolo: voci.length === 1 ? 'Una foto non è arrivata' : `${voci.length} foto non sono arrivate`,
         azioni: [!definitivo && bottone('Riprova', { icona: 'riprova', su: () => arrivi.riprova(voci) }),
           bottone(definitivo ? 'Ho capito' : 'Lascia stare', { quieto: true, su: () => arrivi.togli(voci) })] });
     }
     if (r?.stato === 'errore' && r.errore) {
       note.push({ chiave: r.errore, titolo: 'Non sono riuscito a unire le foto', testo: r.errore, azioni: [] });
     } else if (r?.stato === 'fermato') {
-      note.push({ chiave: 'fermato', titolo: 'Il lavoro sulle foto è stato fermato', testo: 'Riprende quando risolvi il puzzle, o se aggiungi una foto.', azioni: [] });
+      note.push({ chiave: 'fermato', titolo: 'Il lavoro sulle foto è stato fermato', azioni: [],
+        testo: 'Riprende quando risolvi il puzzle, o se aggiungi una foto.' });
     }
     const chiave = note.map((n) => n.chiave).join('|');
     guasti.hidden = !note.length;
     if (guasti.dataset.chiave === chiave) return;
     guasti.dataset.chiave = chiave;
-    cambia(guasti, note.map((n) => h('div', { class: 'nota male' }, icona('attenzione'), h('div', { class: 'pila' }, h('b', {}, n.titolo), h('p', {}, n.testo),
-      n.nomi && h('p', { class: 'minuto nomi' }, n.nomi), n.azioni.some(Boolean) && h('div', { class: 'fila' }, n.azioni)))));
+    cambia(guasti, note.map((n) => h('div', { class: 'nota male' }, icona('attenzione'), h('div', { class: 'pila' },
+      h('b', {}, n.titolo), h('p', {}, n.testo), n.nomi && h('p', { class: 'minuto nomi' }, n.nomi),
+      n.azioni.some(Boolean) && h('div', { class: 'fila' }, n.azioni)))));
   }
 
   async function mostraTipo(tipo) {
@@ -561,7 +575,7 @@ export function monta(radice, ctx) {
     if (luce?.tipo === tipo) spegni();
     else {
       evidenzia(ids, `${conta(ids.length)} ${ids.length === 1 ? RILIEVI[tipo].uno : RILIEVI[tipo].molti}`);
-      luce.tipo = tipo;
+      if (luce) luce.tipo = tipo;
     }
     disegnaRilievi();
   }
@@ -574,8 +588,9 @@ export function monta(radice, ctx) {
     rilievi.dataset.chiave = chiave;
     cambia(rilievi, tipi.map((t) => {
       const n = conti[t], r = RILIEVI[t], acceso = luce?.tipo === t;
-      return h('div', {}, h('button', { type: 'button', class: 'rilievo', 'aria-pressed': String(acceso), onclick: () => mostraTipo(t).catch(guaio) },
-        h('b', { class: 'cifre' }, conta(n)), h('span', {}, n === 1 ? r.uno : r.molti), icona(acceso ? 'chiudi' : 'destra')),
+      return h('div', {}, h('button', { type: 'button', class: 'rilievo', 'aria-pressed': String(acceso),
+        onclick: () => mostraTipo(t).catch(guaio) },
+      h('b', { class: 'cifre' }, conta(n)), h('span', {}, n === 1 ? r.uno : r.molti), icona(acceso ? 'chiudi' : 'destra')),
       acceso && h('p', { class: 'minuto piano' }, n === 1 ? r.fare : r.farli));
     }));
   }
@@ -592,11 +607,15 @@ export function monta(radice, ctx) {
     if (separati.dataset.chiave === chiave) return;
     separati.dataset.chiave = chiave;
     if (n < 2) return;
-    const righe = g.length > 0 && h('ul', { class: 'gruppi' }, g.map((x, i) => h('li', {}, h('button', { type: 'button', onclick: () => {
+    const guarda = (x) => () => {
       sceglie('tavolo');
       spegni();
-      aperta.mappa.inquadra({ ids: Array.from({ length: x.a - x.da + 1 }, (_, k) => x.da + k), margine: 0.4 });
-    } }, h('span', {}, `${(ORDINALI[i] || `${i + 1}º`).replace(/^./, (c) => c.toUpperCase())} gruppo`), h('span', { class: 'cifre' }, `da ${x.da} a ${x.a}`)))));
+      aperta?.mappa?.inquadra({ ids: Array.from({ length: x.a - x.da + 1 }, (_, k) => x.da + k), margine: 0.4 });
+    };
+    const righe = g.length > 0 && h('ul', { class: 'gruppi' }, g.map((x, i) => h('li', {},
+      h('button', { type: 'button', onclick: guarda(x) },
+        h('span', {}, `${(ORDINALI[i] || `${i + 1}º`).replace(/^./, (c) => c.toUpperCase())} gruppo`),
+        h('span', { class: 'cifre' }, `da ${x.da} a ${x.a}`)))));
     const domanda = !voluti && !unTavolo && [h('p', {}, 'Le foto formano gruppi che non si toccano. Hai lavorato a vassoi, o su più tavoli?'),
       h('div', { class: 'fila' }, bottone('Sì, è voluto', { su: () => {
         localStorage.setItem(ricordo, String(n));
@@ -605,7 +624,8 @@ export function monta(radice, ctx) {
         unTavolo = true;
         disegnaGruppi();
       } }))];
-    const rimedio = !voluti && unTavolo && [h('p', {}, 'Allora manca una foto che li unisca: scattane una a metà, con dentro i pezzi sul bordo di tutti e due.'),
+    const rimedio = !voluti && unTavolo && [h('p', {}, 'Allora manca una foto che li unisca: scattane una a metà, '
+      + 'con dentro i pezzi sul bordo di tutti e due.'),
       h('div', { class: 'fila' }, bottone('Dal telefono', { icona: 'telefono', su: () => ctx.telefono() }),
         bottone('Va bene così', { quieto: true, su: () => {
           localStorage.setItem(ricordo, String(n));
@@ -670,7 +690,8 @@ export function monta(radice, ctx) {
     }
     e.rinfresca = ({ f: ora, i }, scelto) => {
       if (im.getAttribute('src') !== ora.mini) im.src = ora.mini;
-      const guardo = inAnalisi(ora), male = ora.stato === 'errore', dice = guardo ? (ora.stato === 'analisi' ? 'la guardo' : 'in coda') : plurale(ora.pezzi, 'pezzo', 'pezzi');
+      const guardo = inAnalisi(ora), male = ora.stato === 'errore';
+      const dice = !guardo ? plurale(ora.pezzi, 'pezzo', 'pezzi') : ora.stato === 'analisi' ? 'la guardo' : 'in coda';
       e.className = [guardo && 'guardo', ora.avviso && 'larga', male ? 'male' : ora.avviso && 'forse'].filter(Boolean).join(' ');
       tasto.setAttribute('aria-pressed', String(scelto));
       tasto.setAttribute('aria-label', `Foto ${i + 1}, ${ora.avviso || dice}`);
@@ -696,7 +717,8 @@ export function monta(radice, ctx) {
     const troppi = pronta && detti && r.pezzi > 1.06 * detti ? r.pezzi - detti : 0;
     scrivi(dettaglio, mancano ? `Sulla scatola ce ne sono ${conta(detti)}: ne mancano circa ${conta(mancano)}. Fotografa anche quelli.`
       : troppi ? `Sulla scatola ce ne sono ${conta(detti)}: qualcuno forse è contato due volte.`
-        : !n ? (detti ? `Per ${conta(detti)} pezzi ne bastano circa ${Math.max(1, Math.ceil(detti / PER_FOTO))}.` : 'Per mille pezzi ne basta una dozzina.')
+        : !n ? (detti ? `Per ${conta(detti)} pezzi ne bastano circa ${Math.max(1, Math.ceil(detti / PER_FOTO))}.`
+          : 'Per mille pezzi ne basta una dozzina.')
           : !p.figura ? 'Per risolverlo manca la figura della scatola.' : !pronta ? 'I pezzi li conto quando le unisco.' : '');
     dettaglio.hidden = !dettaglio.textContent;
     dettaglio.className = mancano || troppi || (n && !p.figura) ? 'minuto da-vedere' : 'minuto piano';
