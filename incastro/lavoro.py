@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -52,6 +54,26 @@ def con_calma() -> Iterator[None]:
         yield
     finally:
         p.nice(prima)
+
+
+_caffe: subprocess.Popen | None = None
+
+
+def tieni_sveglio(si: bool) -> None:
+    """Il computer non si addormenta da solo a metà di un conto, né mentre si monta guardando il telefono.
+    Da chiamare sempre dallo stesso thread: è a lui che Windows lega la richiesta."""
+    global _caffe
+    if os.name == "nt":
+        import ctypes
+        continua, sistema = 0x80000000, 0x00000001      # lo schermo invece può spegnersi
+        ctypes.windll.kernel32.SetThreadExecutionState(continua | (sistema if si else 0))
+    elif sys.platform == "darwin" and si != (_caffe is not None):
+        if si:
+            _caffe = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+        else:
+            _caffe.terminate()
+            _caffe.wait()
+            _caffe = None
 
 
 class Chiuso(RuntimeError):

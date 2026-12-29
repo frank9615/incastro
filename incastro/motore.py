@@ -72,6 +72,8 @@ class Motore:
         self._scambio = threading.Lock()        # per cambiare `_caldo`
         self.pesante = threading.RLock()        # un conto grosso alla volta, anche se lo chiede Claude
         self.finito: Callable[[Puzzle, str], None] = lambda puzzle, tipo: None
+        # corregge quanto ogni pezzo somiglia a ogni casella con quello che Claude ha visto guardando
+        self.occhio: Callable[[Puzzle, np.ndarray], np.ndarray] = lambda puzzle, U: U
         self._chiuso = False
         self._filo = threading.Thread(target=self._gira, name="motore", daemon=True)
         self._filo.start()
@@ -106,12 +108,13 @@ class Motore:
         self._segna(puzzle, SOLUZIONE, stato="in corso", errore=None)
         self.chiedi(puzzle, SOLUZIONE)
 
-    def ferma(self, puzzle: Puzzle) -> None:
+    def ferma(self, puzzle: Puzzle, solo: str | None = None) -> None:
+        """Ferma i lavori di questo puzzle, o solo quelli di un tipo."""
         with self._cambio:
-            via = [k for k in self._attesa if k[0] == puzzle.id]
+            via = [k for k in self._attesa if k[0] == puzzle.id and solo in (None, k[1])]
             for k in via:
                 del self._attesa[k]
-            if self._corrente and self._corrente[0] == puzzle.id:
+            if self._corrente and self._corrente[0] == puzzle.id and solo in (None, self._corrente[1]):
                 self._annulla.set()
         for _, tipo in via:
             self._fermato(puzzle, tipo)
@@ -407,19 +410,22 @@ class Motore:
         fissi, vietati = self._vincoli(puzzle.copia())
         m, U = soluzione.risolvi(c.indizi, immagine, *griglia[:3], fissi, vietati,
                                  lambda t, q: dire(t, 0.28 + 0.6 * q))
-        self._pubblica(puzzle, c, m, U, immagine, griglia[3], dire)
+        self._pubblica(puzzle, c, m, U, immagine, fig["file"], griglia[3], dire)
 
-    def _pubblica(self, puzzle: Puzzle, c: Caldo, m: Montato, U: np.ndarray, immagine: np.ndarray, sicura: bool,
-                  dire: Callable[[str, float], None]) -> Montato:
-        """Scrive la soluzione. Se intanto dal tavolo è arrivata una notizia che la smentisce, prima la corregge."""
+    def _pubblica(self, puzzle: Puzzle, c: Caldo, m: Montato, U: np.ndarray, immagine: np.ndarray, figura: str,
+                  sicura: bool, dire: Callable[[str, float], None]) -> Montato:
+        """Scrive la soluzione. Se intanto dal tavolo è arrivata una notizia che la smentisce, prima la corregge;
+        se è cambiata la figura non vale più e si butta."""
         for prova in range(3):
             fissi, vietati = self._vincoli(puzzle.copia())
             if not _rispetta(m, fissi, vietati):
-                m = soluzione.rifai(c.indizi, U, m, fissi, vietati, lambda t, q: dire(t, 0.88))
+                m = soluzione.rifai(c.indizi, self.occhio(puzzle, U), m, fissi, vietati, lambda t, q: dire(t, 0.88))
             dire("Ricompongo la figura", 0.9)
             self._segna(puzzle, SOLUZIONE, da_finire=True)      # se il computer si spegne qui, al riavvio si rifà
             scena = disegni.disegna_montato(c.raccolta, c.indizi, m, immagine, puzzle.cartella)
             with puzzle as d:
+                if (d["figura"] or {}).get("file") != figura:
+                    raise Annullato
                 if prova < 2 and not _rispetta(m, *self._vincoli(d)):
                     continue
                 scrivi_json(puzzle.file("montato.json"), scena)
@@ -440,7 +446,8 @@ class Motore:
             if c.montato is None or c.indizi is None:
                 raise NonPronto("Il puzzle non è ancora risolto.")
             dire = self._avanza(puzzle, SOLUZIONE)
-            fissi, vietati = self._vincoli(puzzle.copia())
+            d = puzzle.copia()
+            fissi, vietati = self._vincoli(d)
             prima = c.montato
             immagine = puzzle.leggi_figura()
             try:
@@ -450,9 +457,10 @@ class Motore:
                                              lambda t, q: dire(t, 0.85 * q))
                 else:
                     U = c.U
-                    m = soluzione.rifai(c.indizi, U, prima, fissi, vietati, lambda t, q: dire(t, 0.85 * q))
-                sicura = (puzzle.copia()["soluzione"] or {}).get("figura_riconosciuta", True)
-                m = self._pubblica(puzzle, c, m, U, immagine, sicura, dire)
+                    m = soluzione.rifai(c.indizi, self.occhio(puzzle, U), prima, fissi, vietati,
+                                        lambda t, q: dire(t, 0.85 * q))
+                sicura = (d["soluzione"] or {}).get("figura_riconosciuta", True)
+                m = self._pubblica(puzzle, c, m, U, immagine, d["figura"]["file"], sicura, dire)
                 cambiate = np.nonzero((m.pezzo != prima.pezzo) | ((m.giro != prima.giro) & (m.pezzo >= 0)))[0]
             finally:
                 self.lavori.pop(puzzle.id, None)

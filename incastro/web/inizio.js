@@ -14,6 +14,11 @@ const PASSAGGI = [
     'Ti mostro quale pezzo prendere, dove va e come girarlo. Se uno non entra me lo dici e rifaccio i conti.'],
 ];
 
+// come si apre il terminale, sul computer da cui si guarda
+const TERMINALE = /mac/i.test(navigator.platform)
+  ? ['Apri il Terminale del Mac', '(tasto Comando e spazio, scrivi «terminale», Invio)']
+  : ['Apri il terminale di Windows', '(tasto Windows, scrivi «terminale», Invio)'];
+
 const nomeDi = (p) => p.nome?.trim() || 'Puzzle senza nome';
 
 /** A che punto è, in parole. */
@@ -87,9 +92,27 @@ export function monta(radice, ctx) {
     },
   });
 
+  /** L'esempio arriva con le sue foto: a copiarle ci vuole qualche secondo, e il bottone lo dice. */
+  function esempio(testo, aspetto) {
+    const scritta = h('span', {}, testo);
+    const b = bottone(scritta, { icona: 'pezzo', ...aspetto, su: async () => {
+      b.style.minWidth = `${b.offsetWidth}px`;
+      b.classList.add('prepara');
+      scrivi(scritta, 'Preparo le foto…');
+      try {
+        const p = await api.post('/api/esempio');
+        vai(`#/p/${p.id}/foto`);
+      } finally {
+        b.classList.remove('prepara');
+        scrivi(scritta, testo);
+      }
+    } });
+    return b;
+  }
+
   // --- prima volta ------------------------------------------------------------------------------
 
-  function invito() {
+  function invito({ esempio: conEsempio }) {
     const disegno = h('div', { class: 'disegno', 'aria-hidden': 'true' });
     cambia(dentro,
       h('section', { class: 'invito' }, disegno,
@@ -99,7 +122,9 @@ export function monta(radice, ctx) {
             + 'e ti guida, uno alla volta, fino all’ultimo.'),
           h('div', { class: 'fila' },
             bottone('Nuovo puzzle', { icona: 'piu', forte: true, grande: true, su: () => nuovo() }),
-            h('span', { class: 'piano' }, 'o trascina qui la foto', h('br'), 'della scatola')))),
+            conEsempio && esempio('Prova con un esempio', { grande: true })),
+          h('p', { class: 'aiuto' }, h('span', {}, 'Per cominciare puoi anche trascinare qui la foto della scatola. '),
+            conEsempio && 'L’esempio è un puzzle da 1000 pezzi già fotografato.'))),
       h('ol', { class: 'passaggi' }, PASSAGGI.map(([titolo, testo], i) => h('li', {}, penna(i + 1),
         h('div', {}, h('h2', {}, titolo), h('p', {}, testo))))),
       posto);
@@ -115,6 +140,9 @@ export function monta(radice, ctx) {
   const guardia = h('i', { class: 'guardia', 'aria-hidden': 'true' });
   const testa = h('header', { class: 'testa' }, h('h1', {}, 'I tuoi puzzle'),
     bottone('Nuovo puzzle', { icona: 'piu', forte: true, su: () => nuovo() }));
+
+  const prova = h('p', { class: 'prova' }, 'Vuoi solo vedere come funziona?',
+    esempio('Prova con un esempio da 1000 pezzi', { quieto: true }));
 
   function scheda() {
     const img = h('img', { alt: '', draggable: 'false' });
@@ -159,7 +187,7 @@ export function monta(radice, ctx) {
 
   function elenco(puzzle) {
     if (modo !== 'elenco') {
-      cambia(dentro, guardia, testa, h('section', { class: 'in-corso' }, tavolo, sulTavolo, accanto), altri, posto);
+      cambia(dentro, guardia, testa, h('section', { class: 'in-corso' }, tavolo, sulTavolo, accanto), altri, prova, posto);
       const segna = ([v]) => testa.classList.toggle('scorre', !v.isIntersecting);
       const occhio = new IntersectionObserver(segna, { root: radice });
       occhio.observe(guardia);
@@ -205,6 +233,7 @@ export function monta(radice, ctx) {
     ultimo = firma;
     posto.hidden = !c;
     if (!c) return;
+    posto.classList.toggle('da-fare', !(c.trovato && c.accesso));
     if (c.trovato && c.accesso) {
       const piano = c.abbonamento && `abbonamento ${c.abbonamento[0].toUpperCase()}${c.abbonamento.slice(1)}`;
       const daSolo = h('input', { type: 'checkbox', checked: st.impostazioni?.claude_da_solo !== false });
@@ -226,12 +255,12 @@ export function monta(radice, ctx) {
     const pagina = 'claude.com/claude-code';
     const sito = h('a', { href: `https://${pagina}`, target: '_blank', rel: 'noreferrer' }, pagina);
     const passi = c.trovato ? [
-      ['Apri il terminale di Windows (tasto Windows, scrivi «terminale», Invio).'],
+      [`${TERMINALE.join(' ')}.`],
       ['Scrivi ', comando(), ' e premi Invio.'],
       ['Segui le istruzioni per entrare con il tuo abbonamento, poi torna qui.'],
     ] : [
       ['Scaricalo da ', sito, ' e installalo.'],
-      ['Apri il terminale di Windows, scrivi ', comando(), ' e premi Invio.'],
+      [`${TERMINALE[0]}, scrivi `, comando(), ' e premi Invio.'],
       ['Entra con il tuo abbonamento, poi torna qui.'],
     ];
     cambia(posto, icona('claude'),
@@ -239,8 +268,8 @@ export function monta(radice, ctx) {
         h('p', { class: 'piano' }, 'Incastro funziona anche senza. Con Claude, però, la scatola la legge lui e i pezzi '
           + 'dubbi li ricontrolla lui.'),
         c.errore && h('p', { class: 'nota forse' }, icona('attenzione'), h('span', {}, c.errore))),
-      h('ol', {}, passi.map((x) => h('li', {}, h('span', {}, x)))),
-      bottone('Ricontrolla', { icona: 'riprova', su: async () => aggiorna(await api.get('/api/stato')) }));
+      h('div', {}, h('ol', {}, passi.map((x) => h('li', {}, h('span', {}, x)))),
+        bottone('Ricontrolla', { icona: 'riprova', su: async () => aggiorna(await api.get('/api/stato')) })));
   }
 
   // ----------------------------------------------------------------------------------------------
@@ -253,8 +282,9 @@ export function monta(radice, ctx) {
       smetti = null;
       radice.classList.toggle('vuoto', nuovoModo === 'invito');
     }
+    prova.hidden = !st.esempio;
     if (nuovoModo === 'elenco') elenco(st.puzzle);
-    else if (modo !== 'invito') invito();
+    else if (modo !== 'invito') invito(st);
     modo = nuovoModo;
     claude(st);
   }

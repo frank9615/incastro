@@ -23,6 +23,7 @@ from .raccolta import Pezzo, Raccolta, ritaglio
 PX = 64                     # pixel per casella dei ritagli su cui si ragiona
 VUOTA, DUBBIO, PROBABILE, SICURO = 0, 1, 2, 3
 STONA = 28.0                # costo di figura e incastri oltre il quale un pezzo è sospetto comunque
+OCCHIO = 60.0               # quanto pesa quello che ha visto Claude: più di ogni calcolo, meno delle mani
 Avanza = Callable[[str, float], None]
 # quello che dice il tavolo vale più di ogni calcolo
 Fissi = dict[int, tuple[int, int]]      # {casella: (pezzo, giro)}: questo pezzo sta qui, provato con le mani
@@ -238,6 +239,9 @@ def descrivi(sol: so.Solutore, s: so.Soluzione, angoli: np.ndarray) -> Montato:
     sic = np.where(s.pezzo < 0, VUOTA, np.where(margine >= 12, SICURO, np.where(margine >= 5, PROBABILE, DUBBIO)))
     # niente di meglio non vuol dire giusto: se manca il pezzo vero, quello messo lì stona con tutti i vicini
     sic = np.where((sic > DUBBIO) & (stona > STONA), DUBBIO, sic)
+    # riconosciuto da Claude: sicuro solo se lo direbbe anche il calcolo da solo
+    da_solo = (margine >= 12 + OCCHIO) & (stona <= STONA - OCCHIO)
+    sic = np.where(figura < -OCCHIO / 2, np.where(da_solo, SICURO, PROBABILE), sic)
     for c in sol.fissi:
         sic[c] = SICURO
     messi = set(s.pezzo[s.pezzo >= 0].tolist())

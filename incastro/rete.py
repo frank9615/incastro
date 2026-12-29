@@ -1,4 +1,4 @@
-"""La strada per il telefono: l'indirizzo di questo computer sulla rete di casa, la porta, il codice QR.
+"""La strada per le pagine: le porte su cui si ascolta, l'indirizzo sulla rete di casa, il codice QR.
 
 Un computer ha spesso più indirizzi: VPN, macchine virtuali, contenitori. Il telefono arriva solo su
 quello della scheda di rete vera, e se si mostra il codice sbagliato non si collega niente.
@@ -6,18 +6,30 @@ quello della scheda di rete vera, e se si mostra il codice sbagliato non si coll
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import io
 import ipaddress
+import logging
 import os
 import re
 import socket
 import sys
+from collections.abc import Callable
+from functools import lru_cache
 
 import psutil
 import segno
+import uvicorn
+from starlette.concurrency import run_in_threadpool
+from starlette.types import ASGIApp
+
+log = logging.getLogger("incastro.rete")
 
 QUI = "127.0.0.1"
 PORTA = 8377
+CONTROLLO = 20.0        # secondi fra un'occhiata e l'altra alla rete, mentre si usa il telefono
+CONGEDO = 1.0           # secondi che una pagina ha per prendersi l'ultima risposta quando si chiude
 _FINTE = re.compile(r"vethernet|wsl|hyper-?v|docker|podman|virtualbox|vbox|vmware|vmnet|virbr|loopback|bluetooth"
                     r"|^(lo|br-|bridge|veth|awdl|llw|anpi|p2p|cni|flannel)", re.IGNORECASE)
 _VPN = re.compile(r"vpn|nordlynx|wireguard|proton|mullvad|surfshark|cyberghost|windscribe|anyconnect|cisco|forti"
@@ -47,7 +59,11 @@ def _uscita() -> str | None:
 
 
 def guarda() -> tuple[str | None, str | None]:
-    """(indirizzo sulla rete di casa, nome della VPN accesa): None quello che non c'è."""
+    """(indirizzo sulla rete di casa, nome della VPN accesa): None quello che non c'è.
+
+    La variabile INCASTRO_RETE lo decide a mano: 127.0.0.2 nelle prove, così Windows non chiede permessi."""
+    if os.environ.get("INCASTRO_RETE"):
+        return os.environ["INCASTRO_RETE"], None
     schede, uscita = _schede(), _uscita()
     migliore, voto = None, -1
     for nome, a in schede:
@@ -112,9 +128,109 @@ def ascolta(indirizzo: str, preferita: int = PORTA, tentativi: int = 12) -> sock
     raise OSError(f"nessuna porta libera su {indirizzo}") from ultimo
 
 
+@lru_cache(maxsize=8)
 def qr(testo: str) -> str:
     """Il codice da inquadrare, come SVG: scuro su chiaro e col suo margine, se no i telefoni non lo leggono."""
     f = io.BytesIO()
     segno.make(testo, error="m", micro=False).save(f, kind="svg", border=4, dark="#18242b", light="#ffffff",
                                                    xmldecl=False, svgns=True, omitsize=True, nl=False)
     return f.getvalue().decode()
+
+
+class Ascolto(uvicorn.Server):
+    """Risponde alle pagine su una porta già presa. Gira in un thread qualsiasi e non tocca segnali né console."""
+
+    def __init__(self, app: ASGIApp, presa: socket.socket, congeda: Callable[[], None], principale: bool):
+        super().__init__(uvicorn.Config(
+            app, http="h11", ws="none", lifespan="on" if principale else "off", log_config=None, access_log=False,
+            server_header=False, proxy_headers=False, timeout_keep_alive=30, timeout_graceful_shutdown=4))
+        self.presa, self._congeda = presa, congeda
+
+    def capture_signals(self) -> contextlib.AbstractContextManager:
+        return contextlib.nullcontext()
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        self._congeda()     # i flussi degli eventi non finiscono da soli, e finché ce n'è uno aperto non ci si ferma
+        taglio = asyncio.get_running_loop().call_later(CONGEDO, self._taglia)
+        try:
+            await super().shutdown(sockets)
+        finally:
+            taglio.cancel()
+
+    def _taglia(self) -> None:
+        """Un telefono uscito dalla stanza non legge più: senza questo lo si aspetterebbe fino in fondo."""
+        for c in list(self.server_state.connections):
+            c.transport.abort()
+
+    async def gira(self) -> None:
+        await self.serve(sockets=[self.presa])
+
+
+class Telefono:
+    """La porta sulla rete di casa: c'è solo da quando qualcuno vuole usare il telefono (è lì che Windows chiede
+    il permesso). Se il computer cambia rete, la porta si sposta da sola sull'indirizzo nuovo."""
+
+    def __init__(self, app: ASGIApp, congeda: Callable[[], None], cambiato: Callable[[], None], fisso: str | None = None):
+        self._app, self._congeda, self._cambiato, self._fisso = app, congeda, cambiato, fisso
+        self.preferita = PORTA
+        self.acceso = False
+        self.indirizzo: str | None = None       # dove si ascolta adesso
+        self.porta: int | None = None
+        self.avviso: str | None = None
+        self._ascolto: Ascolto | None = None
+        self._compito: asyncio.Task | None = None
+        self._guardia: asyncio.Task | None = None
+        self._blocco = asyncio.Lock()
+
+    async def accendi(self) -> None:
+        async with self._blocco:
+            await self._apri()
+            self.acceso = True
+            if self._guardia is None:
+                self._guardia = asyncio.create_task(self._sorveglia())
+
+    async def spegni(self) -> None:
+        async with self._blocco:
+            self.acceso, self.avviso = False, None
+            if self._guardia is not None:
+                self._guardia.cancel()
+                self._guardia = None
+            await self._chiudi()
+
+    async def _apri(self) -> None:
+        """Ascolta sull'indirizzo di adesso; se la porta è già lì non la tocca."""
+        indirizzo, vpn = (self._fisso, None) if self._fisso else await run_in_threadpool(guarda)
+        self.avviso = await run_in_threadpool(avviso, indirizzo, vpn)
+        viva = self._ascolto is not None and not self._compito.done() and self._ascolto.presa.fileno() != -1
+        if viva and indirizzo == self.indirizzo:
+            return
+        await self._chiudi()
+        if indirizzo is None:
+            return
+        presa = ascolta(indirizzo, self.preferita)
+        ascolto = Ascolto(self._app, presa, self._congeda, principale=False)
+        compito = asyncio.create_task(ascolto.gira())
+        while not ascolto.started and not compito.done():
+            await asyncio.sleep(0.01)
+        if compito.done():
+            raise OSError("la porta per il telefono non si apre") from compito.exception()
+        self._ascolto, self._compito = ascolto, compito
+        self.indirizzo, self.porta = presa.getsockname()
+
+    async def _chiudi(self) -> None:
+        if self._ascolto is not None:
+            self._ascolto.should_exit = True
+            await asyncio.wait({self._compito}, timeout=8)
+        self._ascolto = self._compito = self.indirizzo = self.porta = None
+
+    async def _sorveglia(self) -> None:
+        while True:
+            await asyncio.sleep(CONTROLLO)
+            prima = self.indirizzo, self.avviso
+            async with self._blocco:
+                try:
+                    await self._apri()
+                except OSError:
+                    log.exception("porta per il telefono")
+            if (self.indirizzo, self.avviso) != prima:
+                self._cambiato()
