@@ -288,7 +288,7 @@ di qualche anno fa.
 
 - `aspetto` si chiede per tutte le sagome dopo `forme`, `aspetto` e `ridisegna`, mai mentre ci si muove. I colori
   sono quelli del CSS, anche `var(--segno)`. `testo` prende il posto di quello della sagoma, `false` lo toglie.
-  `sopra` disegna quella sagoma per ultima.
+  `sopra` disegna quella sagoma dopo le altre; i numeri restano sopra a tutto.
 - `spessore` è in punti di pagina e non cambia ingrandendo. Solo quando i pezzi sono molto piccoli (meno di 22 punti
   di lato) i contorni si assottigliano, perché li coprirebbero: quelli con `sopra` restano interi.
 - `inquadra`, `velo` e `maschera` si possono chiamare anche prima di `forme`. L'inquadratura chiesta resta vera se la
