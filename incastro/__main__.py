@@ -273,7 +273,9 @@ def _diario(cartella: Path, anche_qui: bool) -> None:
     """Quello che va storto resta scritto: serve quando chi usa l'app sa dire solo che non va."""
     file = logging.handlers.RotatingFileHandler(cartella / "incastro.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")
     file.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-    logging.basicConfig(level=logging.WARNING, handlers=[file, *[logging.StreamHandler()] * anche_qui])
+    terminale = logging.StreamHandler()
+    terminale.setLevel(logging.WARNING)
+    logging.basicConfig(level=logging.WARNING, handlers=[file, *[terminale] * anche_qui])
     log.setLevel(logging.INFO)
     logging.captureWarnings(True)
     threading.excepthook = lambda a: log.error("errore nel thread %s", a.thread and a.thread.name,
