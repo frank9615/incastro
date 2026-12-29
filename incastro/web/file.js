@@ -12,8 +12,11 @@ export function scegli({ tante = false } = {}) {
     i.type = 'file';
     i.accept = 'image/*,.heic,.heif';
     i.multiple = tante;
-    i.addEventListener('change', () => bene(immagini(i.files)));
-    i.addEventListener('cancel', () => bene([]));
+    i.hidden = true;
+    const fine = (file) => { i.remove(); bene(immagini(file)); };
+    i.addEventListener('change', () => fine(i.files));
+    i.addEventListener('cancel', () => fine([]));
+    document.body.append(i);        // fuori dalla pagina, sul Mac sparisce mentre si sceglie e la foto si perde
     i.click();
   });
 }
