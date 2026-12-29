@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -63,6 +64,42 @@ def aspetta(cosa: Callable[[], object], secondi: float = PAZIENZA, che: str = ""
             raise AssertionError(f"dopo {secondi:.0f} s ancora niente{': ' + che if che else ''}")
         time.sleep(0.02)
     return esito
+
+
+class ClaudeFinto:
+    """Prepara `claude_finto.py`: un programma `claude` installato in una cartella sua, col copione da recitare."""
+
+    def __init__(self, cartella: Path, versione: str = "2.1.300", accesso: dict | str | None = None):
+        cartella.mkdir(parents=True)
+        self.cartella = cartella
+        self.dati = {"versione": versione, "accesso": accesso or {"loggedIn": True, "subscriptionType": "max"}, "sessioni": [[]]}
+        self._scrivi()
+        riga = f'"{sys.executable}" -I -S "{Path(__file__).with_name("claude_finto.py")}" "{cartella}"'
+        self.programma = cartella / ("claude.cmd" if sys.platform == "win32" else "claude")
+        self.programma.write_text(f"@{riga} %*\r\n" if sys.platform == "win32" else f'#!/bin/sh\nexec {riga} "$@"\n', newline="")
+        self.programma.chmod(0o755)
+
+    def _scrivi(self) -> None:
+        (self.cartella / "copione.json").write_text(json.dumps(self.dati, ensure_ascii=False), encoding="utf-8")
+
+    def recita(self, *sessioni: list[dict]) -> None:
+        """Che cosa farà: una lista di passi per ogni volta che viene lanciato (l'ultima vale anche per le successive)."""
+        self.dati["sessioni"] = list(sessioni)
+        self._scrivi()
+
+    def accesso(self, dati: dict | str) -> None:
+        self.dati["accesso"] = dati
+        self._scrivi()
+
+    def via(self, segnale: str) -> None:
+        """Fa ripartire chi era fermo a `{"aspetta": segnale}`."""
+        (self.cartella / segnale).touch()
+
+    @property
+    def diari(self) -> list[dict]:
+        """Che cosa ha ricevuto ogni volta: argomenti, istruzioni, richiesta, risposte degli strumenti."""
+        file = sorted(self.cartella.glob("diario-*.json"), key=lambda f: int(f.stem.split("-")[1]))
+        return [json.loads(f.read_text(encoding="utf-8")) for f in file]
 
 
 class Pronto:
