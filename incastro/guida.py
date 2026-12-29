@@ -17,49 +17,54 @@ def passi(d: dict) -> list[int]:
     return ordine(s["righe"], s["colonne"], d["montaggio"].get("ordine", "bordo"))
 
 
-def prossima(d: dict, caselle: list[dict]) -> int | None:
-    """La prima casella ancora da riempire: quelle saltate tornano alla fine, le vuote non contano."""
+def da_fare(d: dict, caselle: list[dict]) -> list[int]:
+    """Le caselle ancora da riempire, in ordine: quelle saltate tornano alla fine, le vuote non contano."""
     m = d["montaggio"]
-    messi, saltati = set(m["messi"]), set(m.get("saltati", []))
-    da_fare = [c for c in passi(d) if c not in messi and caselle[c].get("n")]
-    return next((c for c in da_fare if c not in saltati), da_fare[0] if da_fare else None)
+    messi, saltati = set(m["messi"]), m.get("saltati", [])
+    resto = [c for c in passi(d) if c not in messi and caselle[c].get("n")]
+    # l'ultima saltata è l'ultima a tornare
+    return [c for c in resto if c not in saltati] + [c for c in saltati if c in resto]
+
+
+def prossima(d: dict, caselle: list[dict]) -> int | None:
+    """La casella da fare adesso; None se non ce ne sono più."""
+    return next(iter(da_fare(d, caselle)), None)
 
 
 def azione(puzzle: Puzzle, motore: Motore, cosa: str, casella: int | None = None, caselle: list[int] | None = None,
            modo: str | None = None) -> list[int]:
     """Applica quello che è successo sul tavolo. Restituisce le caselle in cui il pezzo è cambiato."""
-    c = motore.caldo(puzzle)
-    if c.montato is None:
-        raise NonPronto("Il puzzle non è ancora risolto.")
-    quali = list(caselle or ([] if casella is None else [casella]))
-    n = c.montato.righe * c.montato.colonne
-    if any(not 0 <= k < n for k in quali):
-        raise NonPronto("Questa casella non esiste.")
+    if cosa not in AZIONI:
+        raise NonPronto(f"Azione sconosciuta: {cosa}")
+    if cosa == "ordine" and modo not in ("bordo", "righe"):
+        raise NonPronto("Ordine sconosciuto: si può scegliere «bordo» o «righe».")
+    quali = list(dict.fromkeys(caselle or ([] if casella is None else [casella])))
     if cosa in ("messo", "tolto", "non_entra", "salta") and not quali:
         raise NonPronto("Manca la casella.")
     with puzzle as d:
+        montato = motore.leggi(puzzle, "montato")
+        if montato is None or (d["soluzione"] or {}).get("stato") != "pronta":
+            raise NonPronto("Il puzzle non è ancora risolto.")
+        if any(not 0 <= k < len(montato.pezzo) for k in quali):
+            raise NonPronto("Questa casella non esiste.")
         m = d["montaggio"]
         saltati = [k for k in m.get("saltati", []) if k not in quali]
         if cosa == "messo":
             # provato con le mani: da qui in poi è certo e aiuta a decidere i vicini
-            quali = [k for k in quali if c.montato.pezzo[k] >= 0]
+            quali = [k for k in quali if montato.pezzo[k] >= 0]
             m["messi"] += [k for k in quali if k not in m["messi"]]
-            m["fissi"] |= {str(k): [int(c.montato.pezzo[k]), int(c.montato.giro[k])] for k in quali}
+            m["fissi"] |= {str(k): [int(montato.pezzo[k]), int(montato.giro[k])] for k in quali}
         elif cosa in ("tolto", "non_entra"):
             m["messi"] = [k for k in m["messi"] if k not in quali]
             m["fissi"] = {k: v for k, v in m["fissi"].items() if int(k) not in quali}
             if cosa == "non_entra":
-                m["vietati"] += [[k, int(c.montato.pezzo[k])] for k in quali if c.montato.pezzo[k] >= 0]
+                m["vietati"] += [[k, int(montato.pezzo[k])] for k in quali if montato.pezzo[k] >= 0]
         elif cosa == "salta":
             saltati += quali
         elif cosa == "ordine":
-            if modo not in ("bordo", "righe"):
-                raise NonPronto("Ordine sconosciuto.")
             m["ordine"] = modo
         elif cosa == "azzera":
             m |= {"messi": [], "fissi": {}, "vietati": []}
             saltati = []
-        else:
-            raise NonPronto(f"Azione sconosciuta: {cosa}")
         m["saltati"] = saltati
     return motore.ricalcola(puzzle) if cosa == "non_entra" else []

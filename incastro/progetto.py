@@ -220,7 +220,7 @@ class Puzzle:
     def pulisci(self) -> None:
         """Via i file rimasti a metà e quelli delle foto tolte mentre qualcuno le leggeva."""
         ci_sono = {f["id"] for f in self.dati["foto"]}
-        for f in [*self.cartella.glob("*.tmp"), *self.cartella.glob("*.parte"), *self.cartella.glob("*.nuovo"),
+        for f in [*(f for nome in ("*.tmp", "*.parte", "*.nuovo", "*.vecchio-*") for f in self.cartella.glob(nome)),
                   *(f for f in self.cartella.glob("foto/*") if f.name.split(".")[0] not in ci_sono)]:
             butta(f)
 
