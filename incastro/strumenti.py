@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from .aiutante import Aiutante
 
 VERSIONE = "1"
-BILICO = 15.0           # sotto questi punti il calcolo non sa scegliere fra due pezzi
+BILICO = 15.0           # sotto questi punti il calcolo non sa scegliere: tre volte il margine di un «probabile»
 CONFRONTI, FOGLIO = 12, 24                      # caselle in un confronto, pezzi in un foglio
 NOMI = {VUOTA: "vuota", DUBBIO: "dubbio", PROBABILE: "probabile", SICURO: "sicuro"}
 LATI = ("su", "destra", "giù", "sinistra")
@@ -165,8 +165,7 @@ class Occhi:
         return leggi_casella(testo, self.m.righe, self.m.colonne)
 
     def perdite(self, c: int) -> np.ndarray:
-        """Per ogni pezzo: di quanto peggiora il conto di tutto il puzzle mettendolo qui, e chi c'era al posto
-        suo."""
+        """Per ogni pezzo: di quanto peggiora il conto di tutto il puzzle mettendolo qui, e chi c'era al posto suo."""
         p, altrove = self.m.pezzo[c], self.dove >= 0
         t = self.tutti[c] - self.propri[c]
         if p < 0:
@@ -759,11 +758,11 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                                         "description": "Quante caselle al massimo (di solito 60)."}},
                    racconto="Apre l'elenco dei dubbi")
     def elenco_dubbi(p, quanti=60):
-        """Le caselle di cui il calcolo non è convinto, dalla più sospetta. Per ognuna: il pezzo che c'è, se
-        somiglia alla figura, come combaciano i quattro lati, e il miglior sostituto coi punti. I punti dicono
-        di quanto peggiora il conto di tutto il puzzle scambiandoli: negativi, il sostituto è migliore; sotto
-        15, il calcolo non sa scegliere (in bilico); oltre, lo esclude. Due caselle che si indicano a vicenda
-        possono essere scambiate fra loro."""
+        """Le caselle di cui il calcolo non è convinto, dalla più sospetta. Per ognuna: il pezzo che c'è, se somiglia
+        alla figura, come combaciano i quattro lati, e il miglior sostituto coi punti. I punti dicono di quanto
+        peggiora il conto di tutto il puzzle scambiandoli: negativi, il sostituto è migliore; fino a 5, quasi pari;
+        oltre 15, il calcolo lo esclude. Due caselle che si indicano a vicenda come sostituto possono essere scambiate
+        fra loro."""
         risolto(p)
         return racconta_dubbi(p, motore, quanti)
 
@@ -791,9 +790,9 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             disegni.append((q + 1, g, "adesso" if q == ora else f"{t[q]:+.0f}"))
             righe.append(f"{q + 1}: quello di adesso; {o.descrivi(c, q, g)}" if q == ora else
                          f"{q + 1}: {o.stanza(q)}; {o.descrivi(c, q, g)}; scambiandoli {t[q]:+.0f} punti; lato_su {g + 1}")
-            altro = int(np.argsort(costi[q])[1])
+            altro = next(int(k) for k in np.argsort(costi[q]) if k != g)
             peggio = float(costi[q][altro] - costi[q][g])
-            if q == ora and altro != g and peggio < 40:     # i lati permettono anche di girarlo in un altro modo
+            if q == ora and peggio < 40:        # i lati permettono anche di girarlo in un altro modo
                 disegni.append((q + 1, altro, f"girato {peggio:+.0f}"))
                 righe.append(f"{q + 1}: lo stesso di adesso girato in un altro modo; {o.descrivi(c, q, altro)}; "
                              f"{peggio:+.0f} punti; lato_su {altro + 1}")
