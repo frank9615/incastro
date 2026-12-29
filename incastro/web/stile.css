@@ -682,7 +682,7 @@ button.numero:hover {
 .passi {
   display: flex;
   --alto: 38px;
-  --nodo: 7.5px;
+  --nodo: 8px;
 }
 
 .passi li {
@@ -723,8 +723,8 @@ button.numero:hover {
 
 .passi a::before {
   inset: 0;
-  -webkit-mask: radial-gradient(circle calc(var(--nodo) + 2px) at 3.5px 50%, transparent 97%, #000);
-  mask: radial-gradient(circle calc(var(--nodo) + 2px) at 3.5px 50%, transparent 97%, #000);
+  -webkit-mask: radial-gradient(circle calc(var(--nodo) + 2px) at 4px 50%, transparent 97%, #000);
+  mask: radial-gradient(circle calc(var(--nodo) + 2px) at 4px 50%, transparent 97%, #000);
 }
 
 .passi li:first-child a::before {
@@ -740,7 +740,7 @@ button.numero:hover {
 .passi li:not(:last-child) a::after {
   z-index: 1;
   top: calc(50% - var(--nodo));
-  right: calc(-5.5px - var(--nodo));
+  right: calc(-6px - var(--nodo));
   width: calc(var(--nodo) * 2);
   height: calc(var(--nodo) * 2);
   border-radius: 50%;
