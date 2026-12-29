@@ -276,7 +276,7 @@ async function telefono() {
     corpo: h('div', { class: 'pila', style: { gap: '14px' } },
       h('p', {}, 'Inquadra il codice con la fotocamera. Dal telefono scatti le foto dei pezzi e, quando il puzzle è risolto, vedi quale pezzo prendere e dove va.'),
       qr, collegati, nota,
-      h('p', { class: 'minuto piano' }, 'Il telefono deve stare sulla stessa rete Wi-Fi. Se Windows chiede il permesso premi «Consenti»; se ci sono caselle da spuntare, spuntale tutte.')),
+      h('p', { class: 'minuto piano' }, 'Il telefono deve stare sulla stessa rete Wi-Fi. Se il computer chiede un permesso per la rete premi «Consenti»; se ci sono caselle da spuntare, spuntale tutte.')),
     azioni: [{ testo: 'Fatto', valore: true, forte: true }],
   });
   for (const basta of smetti) basta();

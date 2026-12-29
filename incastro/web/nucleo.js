@@ -1,6 +1,6 @@
 // I pezzi comuni della pagina: elementi, chiamate al server, eventi, avvisi, dialoghi.
 
-import { CLAUDE, ICONE } from './icone.js';
+import { ICONE } from './icone.js';
 
 // --- elementi ------------------------------------------------------------------------------------
 
@@ -37,12 +37,12 @@ export function scrivi(e, testo) {
   if (e.textContent !== String(testo)) e.textContent = testo;
 }
 
-/** Icona del set (i nomi sono in icone.js); 'claude' è il simbolo ufficiale. */
+/** Icona del set (i nomi sono in icone.js); 'claude' ha una classe sua, perché quando lui lavora si muove. */
 export function icona(nome) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const d = nome === 'claude' ? CLAUDE : ICONE[nome];
+  const d = ICONE[nome];
   if (!d) throw new Error(`Icona sconosciuta: ${nome}`);
-  svg.setAttribute('viewBox', nome === 'claude' ? '0 0 24 24' : '0 0 256 256');
+  svg.setAttribute('viewBox', '0 0 256 256');
   svg.setAttribute('class', nome === 'claude' ? 'icona claude' : 'icona');
   svg.setAttribute('aria-hidden', 'true');
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');

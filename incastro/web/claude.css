@@ -45,7 +45,7 @@
   position: absolute;
   inset: auto 0 -1px;
   height: 2px;
-  background: linear-gradient(90deg, transparent, var(--claude), transparent) 0 0 / 45% 100% no-repeat;
+  background: linear-gradient(90deg, transparent, var(--penna), transparent) 0 0 / 45% 100% no-repeat;
   animation: claude-corre 1.8s ease-in-out infinite alternate;
 }
 
@@ -201,7 +201,7 @@
   height: 8px;
   margin: 6px 3px 0;
   border-radius: 50%;
-  background: var(--claude);
+  background: var(--penna);
   animation: respira 1.2s ease-in-out infinite;
 }
 

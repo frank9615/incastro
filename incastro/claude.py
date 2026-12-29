@@ -1,8 +1,8 @@
 """Lancia Claude Code e ne segue il lavoro riga per riga.
 
-Usa il programma `claude` già installato e il suo accesso (l'abbonamento dell'utente): nessuna
-chiave API. Le impostazioni personali non vengono caricate, così gli hook dell'utente (voce,
-notifiche, diari) non scattano per il lavoro dell'app.
+Usa il programma `claude` che chi usa l'app si è installato, con l'accesso che gli ha dato: l'app non
+chiede e non vede né password né chiavi. Le impostazioni personali non vengono caricate, così gli hook
+(voce, notifiche, diari) non scattano per il lavoro dell'app.
 """
 
 from __future__ import annotations
@@ -37,15 +37,16 @@ def _versione(testo: str) -> tuple[int, ...]:
 
 
 def ambiente() -> dict[str, str]:
-    """L'ambiente per Claude Code, ripulito.
+    """L'ambiente per Claude Code: quello di chi usa l'app, com'è. Abbonamento o chiave API lo decide lui.
 
-    Via le variabili di un'eventuale sessione di Claude da cui è partita l'app, e via le chiavi
-    API: farebbero pagare a consumo invece di usare l'abbonamento.
+    Solo se l'app è partita da dentro una sessione di Claude Code si tolgono le variabili di quella
+    sessione, che confonderebbero la nuova.
     """
-    tieni = {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"}
-    via = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"}
+    if "CLAUDECODE" not in os.environ:
+        return dict(os.environ)
+    tieni = ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_USE_")
     return {k: v for k, v in os.environ.items()
-            if k in tieni or not (k.startswith("CLAUDE") or k in via or k == "AI_AGENT")}
+            if k.startswith(tieni) or not (k.startswith("CLAUDE") or k == "AI_AGENT")}
 
 
 def _posti() -> Iterable[Path]:
@@ -105,9 +106,22 @@ def trova() -> tuple[str, tuple[int, ...]]:
     return migliore
 
 
+_ALTROVE = {"bedrock": "Amazon Bedrock", "vertex": "Google Vertex AI", "foundry": "Microsoft Foundry"}
+
+
+def _piano(accesso: dict) -> str | None:
+    """Con che cosa si paga Claude: l'app lo dice soltanto, perché una chiave API costa a ogni domanda."""
+    if accesso.get("apiProvider") in _ALTROVE:
+        return f"tramite {_ALTROVE[accesso['apiProvider']]}"
+    if accesso.get("apiKeySource"):
+        return "chiave API, a consumo"
+    tipo = accesso.get("subscriptionType")
+    return f"abbonamento {str(tipo).capitalize()}" if tipo else None
+
+
 def stato() -> dict:
-    """Che cosa mostrare nell'app: trovato, versione, accesso fatto, tipo di abbonamento, che cosa non va."""
-    esito = {"trovato": False, "versione": None, "accesso": False, "abbonamento": None, "errore": None}
+    """Che cosa mostrare nell'app: trovato, versione, accesso fatto, con che piano, che cosa non va."""
+    esito = {"trovato": False, "versione": None, "accesso": False, "piano": None, "errore": None}
     try:
         eseguibile, versione = trova()
     except ClaudeNonDisponibile as e:
@@ -115,7 +129,7 @@ def stato() -> dict:
     esito |= {"trovato": True, "versione": ".".join(map(str, versione))}
     try:
         dati = json.loads(_chiedi(eseguibile, "auth", "status"))
-        esito |= {"accesso": bool(dati.get("loggedIn")), "abbonamento": dati.get("subscriptionType")}
+        esito |= {"accesso": bool(dati.get("loggedIn")), "piano": _piano(dati)}
         if not esito["accesso"]:
             esito["errore"] = SENZA_ACCESSO
     except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
@@ -133,9 +147,9 @@ _SENZA = "Intanto Incastro funziona lo stesso, senza Claude."
 _GUASTI = {
     r"not logged in|/login|invalid api key|oauth|authenticat|unauthorized|\b401\b": SENZA_ACCESSO,
     r"spend limit|credit balance|billing":
-        f"Il tuo account Claude ha finito il credito. Controlla l'abbonamento su claude.ai. {_SENZA}",
+        f"Il tuo account Claude ha finito il credito: guarda su claude.ai o, se usi una chiave API, nella Console. {_SENZA}",
     r"hit your|usage limit|limit reached|rate.?limit|\b429\b":
-        f"Hai raggiunto il limite del tuo abbonamento Claude{{quando}}. {_SENZA}",
+        f"Hai raggiunto il limite del tuo account Claude{{quando}}. {_SENZA}",
     r"overloaded|\b5(00|02|03|29)\b|internal server error":
         "I server di Claude adesso sono troppo occupati. Riprova fra qualche minuto.",
     r"unable to connect|connection error|econn|enotfound|eai_again|fetch failed|getaddrinfo|network|timed? ?out|socket":
@@ -150,7 +164,7 @@ _GUASTI = {
 
 
 def spiega(errore: str, riapre: float | None = None) -> str:
-    """Che cosa è successo e che cosa fare, senza gergo. `riapre`: quando torna disponibile l'abbonamento."""
+    """Che cosa è successo e che cosa fare, senza gergo. `riapre`: quando si potrà di nuovo."""
     quando = ""
     if riapre and riapre > time.time():
         t = time.localtime(riapre)
@@ -172,7 +186,7 @@ class Esito:
     turni: int = 0
     secondi: float = 0.0
     token: dict = field(default_factory=dict)
-    riapre: float | None = None         # se il limite dell'abbonamento è raggiunto, quando torna
+    riapre: float | None = None         # se il limite dell'account è raggiunto, quando si riapre
 
 
 class Lavoro:

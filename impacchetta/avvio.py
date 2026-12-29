@@ -21,9 +21,8 @@ def _figlio(n: int) -> tuple[int, int]:
     return n * n, os.getpid()
 
 
-def controlla(esito: str) -> bool:
-    """`Incastro.exe --controlla esito.txt`: prova il pacchetto senza finestre, per chi lo costruisce."""
-    import io
+def controlla(esito: str, heic: str | None = None) -> bool:
+    """`Incastro.exe --controlla esito.txt [foto.heic]`: prova il pacchetto senza finestre, per chi lo costruisce."""
     import re
     import tempfile
     import traceback
@@ -51,15 +50,14 @@ def controlla(esito: str) -> bool:
     def foto():
         import cv2
         import numpy as np
-        import pillow_heif
-        from PIL import Image
 
         from incastro.progetto import apri_immagine
-        img, heic = np.full((64, 96, 3), 200, np.uint8), io.BytesIO()
-        pillow_heif.from_pillow(Image.fromarray(img)).save(heic)
-        jpeg = cv2.imencode(".jpg", img)[1].tobytes()
-        assert apri_immagine(jpeg, 1e6)[0].size == apri_immagine(heic.getvalue(), 1e6)[0].size == (96, 64)
-        return "JPEG e HEIC"
+        jpeg = cv2.imencode(".jpg", np.full((64, 96, 3), 200, np.uint8))[1].tobytes()
+        assert apri_immagine(jpeg, 1e6)[0].size == (96, 64)
+        if not heic:
+            return "JPEG"
+        im, scatto = apri_immagine(Path(heic), 1e6)
+        return f"JPEG, e HEIC di {im.width}x{im.height} con focale {scatto['focale35']}"
 
     def carta():
         from incastro.stampa import Foglio
@@ -109,6 +107,16 @@ def controlla(esito: str) -> bool:
         assert quanti >= almeno, f"{quanti} trovati"
         return f"{quanti} trovati in {foto.name if foto.exists() else 'un disegno'}"
 
+    def rete():
+        # i certificati: senza, il pacchetto non saprebbe mai che è uscita una versione nuova
+        import urllib.error
+
+        from incastro import uscite
+        try:
+            return f"il sito dice {uscite._uscita()}"
+        except urllib.error.HTTPError as e:
+            return f"il sito risponde {e.code}"
+
     prova("versione", lambda: metadata.version("incastro"))
     prova("processi", processi)
     prova("foto", foto)
@@ -119,13 +127,14 @@ def controlla(esito: str) -> bool:
     prova("finestra", lambda: import_module(
         "webview.platforms.winforms" if sys.platform == "win32" else "webview.platforms.cocoa").__name__)
     prova("server", lambda: import_module("incastro.server").__name__)
+    prova("rete", rete)
     Path(esito).write_text("\n".join(righe) + "\n", encoding="utf-8")
     return tutto
 
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
-    if len(sys.argv) == 3 and sys.argv[1] == "--controlla":
-        sys.exit(0 if controlla(sys.argv[2]) else 1)
+    if len(sys.argv) > 2 and sys.argv[1] == "--controlla":
+        sys.exit(0 if controlla(*sys.argv[2:4]) else 1)
     from incastro.__main__ import main
     main()

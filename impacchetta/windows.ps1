@@ -1,4 +1,4 @@
-﻿# Costruisce da zero Incastro per Windows: il programma, l'installatore e lo zip che li contiene.
+﻿# Costruisce da zero Incastro per Windows: il programma, lo prova, e ne fa l'installatore da dare agli altri.
 #   powershell -ExecutionPolicy Bypass -File impacchetta\windows.ps1 [-Uscita cartella]
 # Serve solo uv (https://docs.astral.sh/uv). Lavora in un ambiente suo: la cartella .venv non si tocca.
 param([string]$Uscita = "$PSScriptRoot\..\dist")
@@ -25,22 +25,26 @@ Fai $python -m PyInstaller --noconfirm --clean --log-level WARN --distpath $pacc
 # il programma si prova da solo, senza finestre: processi figli, foto, PDF, pagine
 $controllo = "$Uscita\controllo.txt"
 if (Test-Path -LiteralPath $controllo) { Remove-Item -LiteralPath $controllo }
-$p = Start-Process "$pacchetto\Incastro\Incastro.exe" -ArgumentList '--controlla', "`"$controllo`"" -PassThru
+$p = Start-Process "$pacchetto\Incastro\Incastro.exe" -ArgumentList '--controlla', "`"$controllo`"", "`"$radice\test\dati\iphone.heic`"" -PassThru
 [void]$p.Handle     # senza, il codice d'uscita non si legge
 if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'Il controllo del programma non finisce.' }
 Get-Content -LiteralPath $controllo -Encoding UTF8
 if ($p.ExitCode) { throw 'Il programma impacchettato non è a posto: il perché è qui sopra.' }
 
-Copy-Item "$PSScriptRoot\installa.ps1" $pacchetto
-$avvio = '@echo off', 'if not exist "%~dp0installa.ps1" (',
-    '  echo Prima estrai tutto lo zip: tasto destro, Estrai tutto. Poi apri questo file dalla cartella estratta.',
-    '  pause', '  exit /b 1', ')', 'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0installa.ps1"'
-[IO.File]::WriteAllLines("$pacchetto\Installa Incastro.cmd", [string[]]$avvio, [Text.Encoding]::ASCII)
-
-$zip = "$pacchetto.zip"
-if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::CreateFromDirectory($pacchetto, $zip, 'Optimal', $true)
+# Inno Setup, scaricato una volta sola accanto al resto: chi costruisce non deve installare niente
+$inno = "$Uscita\strumenti\inno-7.1.1"
+if (-not (Test-Path -LiteralPath "$inno\ISCC.exe")) {
+    $scaricato = "$((New-Item "$Uscita\strumenti\scaricati" -ItemType Directory -Force).FullName)\innosetup-7.1.1-x64.exe"
+    $ProgressPreference = 'SilentlyContinue'
+    Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe -OutFile $scaricato -UseBasicParsing
+    if ((Get-FileHash -LiteralPath $scaricato).Hash -ne '8A5A6711C3766A6E5FB74F280BA0E3551E719CE94538D901FDBD1F8F9920B3F0') {
+        throw 'Inno Setup scaricato non è quello atteso.'
+    }
+    Start-Process $scaricato -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/PORTABLE=1', "/DIR=`"$inno`""
+}
+Fai "$inno\ISCC.exe" /Qp "/DVersione=$versione" "/DOrigine=$pacchetto\Incastro" "/DDestinazione=$Uscita" "$PSScriptRoot\incastro.iss"
+$file = "$Uscita\Incastro-$versione-Windows.exe"
 $peso = (Get-ChildItem "$pacchetto\Incastro" -Recurse -File | Measure-Object Length -Sum).Sum
-'{0}: {1:N0} MB, zip {2:N0} MB, fatto in {3:N0} secondi' -f $zip, ($peso / 1MB), ((Get-Item -LiteralPath $zip).Length / 1MB),
+'{0}: {1:N0} MB, installato {2:N0} MB, fatto in {3:N0} secondi' -f $file, ((Get-Item -LiteralPath $file).Length / 1MB), ($peso / 1MB),
     ((Get-Date) - $inizio).TotalSeconds
+"SHA-256 $((Get-FileHash -LiteralPath $file).Hash.ToLower())"

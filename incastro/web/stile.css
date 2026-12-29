@@ -40,8 +40,6 @@
   --male: #b63325;
   --male-velo: #f9deda;
 
-  --claude: #d97757;
-
   --testo: "Rubik", "Segoe UI", system-ui, sans-serif;
 
   --stretto: 6px;
@@ -183,10 +181,6 @@ select {
   height: 1.25em;
   flex: none;
   fill: currentColor;
-}
-
-.icona.claude {
-  fill: var(--claude);
 }
 
 /* Bottoni ------------------------------------------------------------------------------------ */

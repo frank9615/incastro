@@ -114,7 +114,7 @@ export function monta(radice, ctx) {
 
   function invito({ esempio: conEsempio }) {
     const disegno = h('div', { class: 'disegno', 'aria-hidden': 'true' });
-    cambia(dentro,
+    cambia(dentro, uscita,
       h('section', { class: 'invito' }, disegno,
         h('div', { class: 'parole' },
           h('h1', {}, 'Fotografa i pezzi. ', h('br'), 'Ti dico dove vanno.'),
@@ -127,7 +127,7 @@ export function monta(radice, ctx) {
             conEsempio && 'L’esempio è un puzzle da 1000 pezzi già fotografato.'))),
       h('ol', { class: 'passaggi' }, PASSAGGI.map(([titolo, testo], i) => h('li', {}, penna(i + 1),
         h('div', {}, h('h2', {}, titolo), h('p', {}, testo))))),
-      posto);
+      posto, piede);
     smetti = copertina(disegno);
   }
 
@@ -187,7 +187,7 @@ export function monta(radice, ctx) {
 
   function elenco(puzzle) {
     if (modo !== 'elenco') {
-      cambia(dentro, guardia, testa, h('section', { class: 'in-corso' }, tavolo, sulTavolo, accanto), altri, prova, posto);
+      cambia(dentro, uscita, guardia, testa, h('section', { class: 'in-corso' }, tavolo, sulTavolo, accanto), altri, prova, posto, piede);
       const segna = ([v]) => testa.classList.toggle('scorre', !v.isIntersecting);
       const occhio = new IntersectionObserver(segna, { root: radice });
       occhio.observe(guardia);
@@ -216,6 +216,40 @@ export function monta(radice, ctx) {
     schede.forEach((x) => x.misura());
   }
 
+  // --- impostazioni -----------------------------------------------------------------------------
+
+  function interruttore(chiave, testo, si) {
+    const i = h('input', { type: 'checkbox', checked: si });
+    i.addEventListener('change', async () => {
+      try {
+        await api.post('/api/impostazioni', { [chiave]: i.checked });
+      } catch (e) {
+        i.checked = !i.checked;
+        guaio(e);
+      }
+    });
+    return h('label', { class: 'interruttore' }, i, testo);
+  }
+
+  const uscita = h('div', { class: 'nota uscita', role: 'status', hidden: true }), piede = h('footer', { class: 'piede' });
+  let detto = '';
+
+  /** La versione che c'è, quella nuova se ne è uscita una, e se si vuole saperlo. */
+  function versioni({ versione, nuova, impostazioni }) {
+    const firma = JSON.stringify([versione, nuova, impostazioni.avvisa_versioni]);
+    if (firma === detto) return;
+    detto = firma;
+    uscita.hidden = !nuova;
+    if (nuova) {
+      cambia(uscita, icona('scarica'), h('span', {}, `È uscita Incastro ${nuova.versione}. Questa è la ${versione}.`),
+        h('a', { class: 'bottone', href: nuova.pagina, target: '_blank', rel: 'noreferrer' }, 'Apri la pagina per scaricarla'),
+        bottone('Salta questa versione', { quieto: true, su: () => api.post('/api/impostazioni', { versione_saltata: nuova.versione }) }));
+    }
+    cambia(piede, h('span', {}, `Incastro ${versione}`),
+      interruttore('avvisa_versioni', 'Dimmi quando esce una versione nuova', impostazioni.avvisa_versioni),
+      h('span', {}, 'Claude e Claude Code sono di Anthropic, che con Incastro non c’entra.'));
+  }
+
   // --- Claude Code ------------------------------------------------------------------------------
 
   const posto = h('section', { class: 'con-claude', 'aria-label': 'Claude Code' });
@@ -235,21 +269,11 @@ export function monta(radice, ctx) {
     if (!c) return;
     posto.classList.toggle('da-fare', !(c.trovato && c.accesso));
     if (c.trovato && c.accesso) {
-      const piano = c.abbonamento && `abbonamento ${c.abbonamento[0].toUpperCase()}${c.abbonamento.slice(1)}`;
-      const daSolo = h('input', { type: 'checkbox', checked: st.impostazioni?.claude_da_solo !== false });
-      daSolo.addEventListener('change', async () => {
-        try {
-          await api.post('/api/impostazioni', { claude_da_solo: daSolo.checked });
-        } catch (e) {
-          daSolo.checked = !daSolo.checked;
-          guaio(e);
-        }
-      });
       cambia(posto, icona('claude'),
         h('div', {}, h('h2', {}, 'Claude Code è collegato'),
-          h('p', { class: 'piano' }, [c.versione && `versione ${c.versione}`, piano].filter(Boolean).join(', '))),
+          h('p', { class: 'piano' }, [c.versione && `versione ${c.versione}`, c.piano].filter(Boolean).join(', '))),
         h('p', {}, 'Legge la scatola, ricontrolla i pezzi dubbi e risponde alle domande sul puzzle.'),
-        h('label', { class: 'interruttore' }, daSolo, 'Lavora anche senza che glielo chieda'));
+        interruttore('claude_da_solo', 'Lavora anche senza che glielo chieda', st.impostazioni.claude_da_solo));
       return;
     }
     const pagina = 'claude.com/claude-code';
@@ -257,11 +281,11 @@ export function monta(radice, ctx) {
     const passi = c.trovato ? [
       [`${TERMINALE.join(' ')}.`],
       ['Scrivi ', comando(), ' e premi Invio.'],
-      ['Segui le istruzioni per entrare con il tuo abbonamento, poi torna qui.'],
+      ['Fai l’accesso con il tuo account, poi torna qui.'],
     ] : [
       ['Scaricalo da ', sito, ' e installalo.'],
       [`${TERMINALE[0]}, scrivi `, comando(), ' e premi Invio.'],
-      ['Entra con il tuo abbonamento, poi torna qui.'],
+      ['Fai l’accesso con il tuo account, poi torna qui.'],
     ];
     cambia(posto, icona('claude'),
       h('div', {}, h('h2', {}, c.trovato ? 'A Claude Code manca l’accesso' : 'Claude Code non è su questo computer'),
@@ -286,6 +310,7 @@ export function monta(radice, ctx) {
     if (nuovoModo === 'elenco') elenco(st.puzzle);
     else if (modo !== 'invito') invito(st);
     modo = nuovoModo;
+    versioni(st);
     claude(st);
   }
 

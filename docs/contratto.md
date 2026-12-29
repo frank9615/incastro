@@ -67,8 +67,8 @@ Tutto sulla stessa origine. Ogni richiesta porta la chiave: cookie `incastro`, o
 
 | Metodo e percorso | Corpo | Risposta |
 |---|---|---|
-| `GET /api/stato` | | `{versione, puzzle: [Scheda], claude: {trovato, versione, accesso, abbonamento, errore, comando}, rete: Rete, impostazioni: {claude_da_solo}, telefoni: n, esempio: bool}` |
-| `POST /api/impostazioni` | `{claude_da_solo: bool}` | come `/api/stato` |
+| `GET /api/stato` | | `{versione, nuova: {versione, pagina} o null, puzzle: [Scheda], claude: {trovato, versione, accesso, piano, errore, comando}, rete: Rete, impostazioni: {claude_da_solo, avvisa_versioni}, telefoni: n, esempio: bool}` |
+| `POST /api/impostazioni` | `{claude_da_solo?: bool, avvisa_versioni?: bool, versione_saltata?: "0.2.0"}` | come `/api/stato` |
 | `POST /api/telefono` | `{acceso: bool, puzzle?}` | `Rete` (apre la porta sulla rete di casa solo quando serve: è lì che Windows chiede il permesso) |
 | `POST /api/puzzle` | `{nome?}` | `Puzzle` |
 | `POST /api/esempio` | `{}` | `Puzzle` nuovo con la figura e le foto del puzzle di esempio (404 se l'app non lo contiene: allora `stato.esempio` è no) |
@@ -186,7 +186,7 @@ class Aiutante:
     indirizzo_mcp: str = ""     # lo mette il server quando conosce la porta: "http://127.0.0.1:8377/mcp"
     chiave: str = ""            # chiave Bearer per /mcp, diversa da quella della pagina: la mette il server
     da_solo: bool = True        # impostazione claude_da_solo: la mette il server
-    def stato(self) -> dict: ...        # {trovato, versione, accesso, abbonamento, errore, comando}; risponde subito:
+    def stato(self) -> dict: ...        # {trovato, versione, accesso, piano, errore, comando}; risponde subito:
                                         # il controllo vero gira in sottofondo e quando cambia manda evento("stato", {})
     def chiedi(self, puzzle: Puzzle, compito: str, testo: str = "") -> None: ...   # in sottofondo; NonPronto se non si può
     def ferma(self, puzzle: Puzzle) -> None: ...

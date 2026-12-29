@@ -18,13 +18,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import casa
-
-try:
-    import pillow_heif
-    pillow_heif.register_heif_opener()      # le foto dell'iPhone
-except ImportError:
-    pass
+from . import casa, heic
 
 Image.MAX_IMAGE_PIXELS = 220_000_000
 FOTO_MASSIMA = 24.5e6           # punti della copia di lavoro: oltre, le foto dei telefoni non hanno più dettaglio
@@ -96,6 +90,7 @@ def leggi_dati(file: Path) -> Any:
 def apri_immagine(dati: bytes | Path, massimo: float) -> tuple[Image.Image, dict]:
     """Un'immagine qualsiasi (JPEG, HEIC, PNG...), messa dritta, con quello che dicono i dati dello scatto."""
     try:
+        dati = heic.in_jpeg(dati)
         with io.BytesIO(dati) if isinstance(dati, bytes) else open(dati, "rb") as f:
             im = Image.open(f)
             exif = im.getexif()
@@ -113,6 +108,8 @@ def apri_immagine(dati: bytes | Path, massimo: float) -> tuple[Image.Image, dict
                 sotto = Image.new("RGBA", im.size, (255, 255, 255, 255))
                 im = Image.alpha_composite(sotto, im)
             im = im.convert("RGB")
+    except heic.NonSiApre as e:
+        raise FotoIllegibile(str(e)) from e
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as e:
         raise FotoIllegibile("Questo file non è una foto che so aprire. Prova con un JPEG, un PNG o un HEIC.") from e
     s = np.sqrt(massimo / (im.width * im.height))

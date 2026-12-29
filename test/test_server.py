@@ -28,7 +28,7 @@ from .attrezzi import aspetta, immagine
 from .recita import A_FOTO, CASELLA, COLONNE, ORLO, colore
 
 QUI, TELEFONO = "127.0.0.1", "127.0.0.2"
-STATO = {"versione", "puzzle", "claude", "rete", "impostazioni", "telefoni", "esempio"}
+STATO = {"versione", "nuova", "puzzle", "claude", "rete", "impostazioni", "telefoni", "esempio"}
 SCHEDA = {"id", "nome", "aggiornato", "figura", "pezzi", "fatti", "totale", "fase"}
 PUZZLE = {"id", "nome", "creato", "aggiornato", "figura", "foto", "raccolta", "soluzione", "montaggio", "claude", "lavoro"}
 FIGURA = {"url", "larghezza", "altezza", "angoli", "da", "dichiarati", "titolo", "marca", "righe", "colonne"}
@@ -49,7 +49,7 @@ class AiutanteFinto:
         self.da_solo, self.no = None, None
 
     def stato(self) -> dict:
-        return {"trovato": True, "versione": "2.1.300", "accesso": True, "abbonamento": "max", "errore": None,
+        return {"trovato": True, "versione": "2.1.300", "accesso": True, "piano": "abbonamento Max", "errore": None,
                 "comando": f"claude mcp add incastro {self.indirizzo_mcp} --header {self.chiave}"}
 
     def chiedi(self, puzzle, compito, testo=""):
@@ -380,18 +380,19 @@ def test_un_corpo_enorme_si_rifiuta_senza_leggerlo_tutto(c, monkeypatch):
 def test_le_impostazioni_e_le_chiavi_restano(tmp_path, c, s):
     assert s.aiutante.da_solo is True and s.aiutante.chiave == s.chiave_mcp
     d = c.post("/api/impostazioni", json={"claude_da_solo": False}).json()
-    assert d["impostazioni"] == {"claude_da_solo": False} and s.aiutante.da_solo is False
+    assert d["impostazioni"] == {"claude_da_solo": False, "avvisa_versioni": True} and s.aiutante.da_solo is False
     dopo = server.crea(tmp_path / "casa", aiutante=AiutanteFinto).state.servizio
     assert (dopo.chiave, dopo.chiave_mcp, dopo.aiutante.da_solo) == (s.chiave, s.chiave_mcp, False)
 
 
 def test_impostazioni_che_non_esistono(c, s):
-    for corpo in ({}, {"claude_da_solo": "no"}, {"claude_da_solo": 0}, {"claude_da_solo": None}, {"altro": True}):
+    for corpo in ({}, {"claude_da_solo": "no"}, {"claude_da_solo": 0}, {"claude_da_solo": None}, {"altro": True}, {"chiave": "x"},
+                  {"claude_da_solo": False, "chiave": "x"}, {"versione_saltata": 2}, {"versione_saltata": "<b>1.0</b>"}):
         errore(c.post("/api/impostazioni", json=corpo), 400)
-    assert s.aiutante.da_solo is True
+    assert s.aiutante.da_solo is True and s._impostazioni["claude_da_solo"] is True
 
 
-@pytest.mark.parametrize("rotto", ["", "{", "[]", "null", '{"chiave": '])
+@pytest.mark.parametrize("rotto", ["", "{", "[]", "null", '{"chiave": ', '{"chiave": 3, "versione_uscita": null, "versione_chiesta": "ieri"}'])
 def test_un_file_di_impostazioni_rovinato_non_impedisce_di_partire(tmp_path, rotto):
     (tmp_path / "impostazioni.json").write_text(rotto, encoding="utf-8")
     s = server.crea(tmp_path, aiutante=AiutanteFinto).state.servizio

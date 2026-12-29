@@ -243,8 +243,8 @@ export function monta(radice, ctx) {
     collega.hidden = !c?.comando;
     if (va) return;
     const sito = h('a', { href: 'https://claude.com/claude-code', target: '_blank', rel: 'noreferrer' }, 'claude.com/claude-code');
-    const passi = c.trovato ? [[`${TERMINALE.join(' ')}.`], ['Scrivi ', comando('claude'), ' e premi Invio.'], ['Segui le istruzioni per entrare con il tuo abbonamento, poi torna qui.']]
-      : [['Scaricalo da ', sito, ' e installalo.'], [`${TERMINALE[0]}, scrivi `, comando('claude'), ' e premi Invio.'], ['Entra con il tuo abbonamento, poi torna qui.']];
+    const passi = c.trovato ? [[`${TERMINALE.join(' ')}.`], ['Scrivi ', comando('claude'), ' e premi Invio.'], ['Fai l’accesso con il tuo account, poi torna qui.']]
+      : [['Scaricalo da ', sito, ' e installalo.'], [`${TERMINALE[0]}, scrivi `, comando('claude'), ' e premi Invio.'], ['Fai l’accesso con il tuo account, poi torna qui.']];
     cambia(daFare, h('h3', {}, c.trovato ? 'A Claude Code manca l’accesso' : 'Claude Code non è su questo computer'),
       h('p', { class: 'piano' }, 'Incastro funziona anche senza. Con Claude, però, la scatola la legge lui e i pezzi dubbi li ricontrolla lui.'),
       h('ol', {}, passi.map((x) => h('li', {}, h('span', {}, x)))),

@@ -174,7 +174,7 @@ class Aiutante:
                 self._guarda()
         if not self._va():
             self._pronto.wait(2.5)      # di solito basta: così la pagina non dice «non c'è» per sbaglio
-        s = self._stato or {"trovato": False, "versione": None, "accesso": False, "abbonamento": None,
+        s = self._stato or {"trovato": False, "versione": None, "accesso": False, "piano": None,
                             "errore": "Sto cercando Claude Code su questo computer."}
         return s | {"comando": self._comando()}
 
@@ -204,7 +204,7 @@ class Aiutante:
                 nuovo = claude.stato()
             except Exception:
                 log.exception("stato di Claude Code")
-                nuovo = {"trovato": False, "versione": None, "accesso": False, "abbonamento": None,
+                nuovo = {"trovato": False, "versione": None, "accesso": False, "piano": None,
                          "errore": "Non riesco a controllare Claude Code su questo computer."}
             with self._blocco:
                 cambiato = nuovo != self._stato
