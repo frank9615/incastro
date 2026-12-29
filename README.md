@@ -5,8 +5,8 @@
 <p align="center"><b>Fotografi i pezzi di un puzzle da mille. Incastro ti dice dove va ognuno, e te li fa mettere uno alla volta.</b></p>
 
 <p align="center">
-<a href="https://apps.diluxon.it/incastro/">Scarica per Windows e per Mac</a>
- · gratis · in italiano · <a href="#in-english">in English</a>
+<a href="https://apps.diluxon.it/incastro/">Scarica per Mac</a>
+ · Windows in arrivo · gratis · in italiano · <a href="#in-english">in English</a>
 </p>
 
 ![Il montaggio: a sinistra il pezzo da prendere, cerchiato in giallo sul tavolo; a destra il punto del puzzle dove va; sotto il suo numero, 363, e di quanto girarlo](docs/immagini/montaggio.webp)
@@ -89,13 +89,13 @@ controllato solo che i pezzi si trovino. Se ci provi, [racconta com'è andata](h
 
 ## Installarla
 
-- **Windows** 10 o 11, a 64 bit.
 - **Mac** con chip Apple e macOS 15 o successivo.
+- **Windows** 10 o 11, a 64 bit: l'installatore è in arrivo. Intanto si costruisce da qui, vedi «Gli installatori».
 - Meglio con 16 GB di memoria: mentre guarda mille pezzi l'app ne usa circa 5.
 
 Si scarica da [apps.diluxon.it/incastro](https://apps.diluxon.it/incastro/), oppure dalle
-[Release](https://github.com/frank9615/incastro/releases) di questa pagina. Alla prima apertura Windows e macOS mostrano un
-avviso, perché per loro l'app è nuova: nella pagina di download c'è come andare avanti.
+[Release](https://github.com/frank9615/incastro/releases) di questa pagina. Alla prima apertura macOS la
+blocca, perché Apple non l'ha ancora controllata: nella pagina di download c'è come andare avanti.
 
 ## In English
 
