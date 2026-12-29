@@ -158,20 +158,19 @@ def rovina(da: Path, dove: Path, modo: str = "bilico", seme: int = 1) -> None:
     giusti, giro_giusto = m.pezzo.copy(), m.giro.copy()
     nome = [f"r{x // m.colonne + 1} c{x % m.colonne + 1}" for x in range(len(giusti))]
     sol = so.Solutore(m.righe, m.colonne, c.indizi.tipi, c.indizi.S, U)
-    margini, rivali = sol._margini(so.Soluzione(m.pezzo, m.giro))
+    conti = strumenti.occhi(p, motore)
     dove_sta = np.full(sol.P, -1)
     dove_sta[m.pezzo[m.pezzo >= 0]] = np.nonzero(m.pezzo >= 0)[0]
     usate = set(np.nonzero(m.sicurezza == DUBBIO)[0].tolist())
 
     def gruppi(quanti: int, grandi: int):
         """Caselle lontane fra loro che si scambierebbero i pezzi col danno più piccolo."""
-        for x in map(int, np.argsort(margini)):
-            g = [x]
-            while len(g) < grandi:
-                costi = np.stack([sol.costi_casella(g[-1], m.pezzo, m.giro).min(1)])[0]
-                costi[[m.pezzo[k] for k in g]] = np.inf
-                rivale = rivali[x] if len(g) == 1 and rivali[x] >= 0 else costi.argmin()
-                y = int(dove_sta[rivale])
+        for x in map(int, np.argsort(m.margine)):
+            g = [x] if m.pezzo[x] >= 0 else []
+            while 0 < len(g) < grandi:
+                danno = conti.perdite(g[-1])
+                danno[[m.pezzo[k] for k in g]] = np.inf
+                y = int(dove_sta[danno.argmin()])
                 if y < 0 or y in g:
                     break
                 g.append(y)
@@ -205,10 +204,12 @@ def rovina(da: Path, dove: Path, modo: str = "bilico", seme: int = 1) -> None:
         sbagliati, incerti = tutti[:4], tutti[4:]
     else:
         sbagliati, incerti = [*gruppi(2, 2), *gruppi(1, 3)], []
+    # quanto è convinto il calcolo: meno di un caso in bilico, o di più
+    poco, tanto = ([k * strumenti.BILICO for k in v] for v in ((0.07, 0.6), (1.2, 1.9)))
     for g in incerti:
-        scambia(g, -float(rng.uniform(1, 9)), davvero=False)
+        scambia(g, -float(rng.uniform(*poco)), davvero=False)
     for g in sbagliati:
-        scambia(g, float(rng.uniform(1, 9) if modo == "bilico" else rng.uniform(18, 28)), davvero=True)
+        scambia(g, float(rng.uniform(*(poco if modo == "bilico" else tanto))), davvero=True)
     sol = so.Solutore(m.righe, m.colonne, c.indizi.tipi, c.indizi.S, U)
     # quello che il calcolo da solo rimetterebbe a posto non serve a provare gli occhi
     nuovo = soluzione.rifai(c.indizi, U, soluzione.descrivi(

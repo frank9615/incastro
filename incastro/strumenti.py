@@ -143,6 +143,7 @@ class Occhi:
         self.rovinati = {a["pezzo"] for a in self.r.avvisi}
         self.tavolo = tavolo.Tavolo(self.r)
         self._posa: viste.Posa | None = None
+        self._rivali: dict[int, tuple[int, float]] = {}
 
     @property
     def posa(self) -> viste.Posa:
@@ -164,6 +165,17 @@ class Occhi:
     def perdite(self, c: int) -> np.ndarray:
         """Per ogni pezzo: di quanto peggiora il conto di tutto il puzzle mettendolo qui, e chi c'era al posto suo."""
         return self.sol.perdite(c, self.m.pezzo, self.m.giro)
+
+    def rivale(self, c: int) -> tuple[int, float]:
+        """Chi starebbe quasi bene in una casella piena, e di quanto peggiora il conto: un altro pezzo, o lo stesso
+        girato in un altro modo."""
+        if c not in self._rivali:
+            p, t = int(self.m.pezzo[c]), self.perdite(c)
+            giri = self.sol.costi_casella(c, self.m.pezzo, self.m.giro)[p]
+            t[p] = np.delete(giri, self.m.giro[c]).min() - giri[self.m.giro[c]]
+            q = int(t.argmin())
+            self._rivali[c] = q, float(t[q])
+        return self._rivali[c]
 
     def incastri(self, c: int, p: int, g: int) -> tuple[list[str], int, int]:
         """I quattro lati a parole, quanti non combaciano, e quanti di questi li spiega una foto venuta
@@ -217,11 +229,10 @@ class Occhi:
         p, g = int(self.m.pezzo[c]), int(self.m.giro[c])
         if p < 0:
             return f"{self.nome(c)}: vuota"
-        t = self.perdite(c)
-        t[p] = np.inf
-        q = int(t.argmin())
+        q, punti = self.rivale(c)
+        altro = "lo stesso pezzo girato in un altro modo" if q == p else f"{q + 1} ({self.stanza(q)})"
         return (f"{self.nome(c)}: pezzo {p + 1}, {NOMI[int(self.m.sicurezza[c])]}; {self.descrivi(c, p, g)}; "
-                f"{'IN BILICO con' if t[q] < BILICO else 'miglior sostituto'} {q + 1} ({self.stanza(q)}) {t[q]:+.0f}")
+                f"{'IN BILICO con' if punti < BILICO else 'miglior sostituto'} {altro} {punti:+.0f}")
 
     def stanza(self, p: int) -> str:
         c = int(self.dove[p])
@@ -252,7 +263,7 @@ def dubbi(puzzle: Puzzle, motore: Motore) -> list[int]:
     o, d = occhi(puzzle, motore), puzzle.copia()
     fatte = {int(c) for c in occhio(d)["visti"]} | set(d["montaggio"]["messi"])
     quali = [int(c) for c in np.nonzero(np.isin(o.m.sicurezza, (DUBBIO, PROBABILE)))[0] if int(c) not in fatte]
-    return sorted(quali, key=lambda c: (o.m.margine[c] >= BILICO, -o.gravita(c)))
+    return sorted(quali, key=lambda c: (o.rivale(c)[1] >= BILICO, -o.gravita(c)))
 
 
 # --- la figura --------------------------------------------------------------------------------
@@ -491,7 +502,7 @@ def racconta_dubbi(puzzle: Puzzle, motore: Motore, quanti: int = 60) -> str:
     tutti, o = dubbi(puzzle, motore), occhi(puzzle, motore)
     if not tutti:
         return "Non ci sono dubbi da guardare."
-    n, fuori = sum(o.m.margine[c] < BILICO for c in tutti), []
+    n, fuori = sum(o.rivale(c)[1] < BILICO for c in tutti), []
     fuori.append(f"Caselle da guardare: {len(tutti)}" + (f", queste sono le prime {quanti}." if len(tutti) > quanti else "."))
     for titolo, quali in (
             ("IN BILICO: c'è un altro pezzo che per il calcolo ci starebbe quasi uguale. È qui che si sbaglia di più.",
