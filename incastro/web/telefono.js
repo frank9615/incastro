@@ -438,7 +438,9 @@ const rileggi = conCalma(async () => {
 }, 50);
 
 ascolta('puzzle', (e) => e.puzzle === dove().puzzle && rileggi());
-ascolta('elenco', () => leggiStato().catch(() => {}));
+ascolta('elenco', () => leggiStato().then(() => {
+  if (puzzle && !stato.puzzle.some((p) => p.id === puzzle.id)) rileggi();      // eliminato? lo dice la risposta
+}).catch(() => {}));
 ascolta('stato', () => leggiStato().catch(() => {}));
 ascolta('lavoro', (e) => {
   if (e.puzzle !== puzzle?.id) return;

@@ -261,7 +261,7 @@
   min-height: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 30px clamp(20px, 5.4cqi, 72px) 34px;
+  padding: 26px clamp(20px, 5.4cqi, 72px) 24px;
 }
 
 .s-foto .consigli header {
@@ -288,7 +288,7 @@
 
 .s-foto .consigli li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 312px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 284px);
   align-items: center;
   gap: 28px;
 }

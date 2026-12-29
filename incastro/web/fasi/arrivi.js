@@ -45,7 +45,9 @@ class Coda {
     const nuovi = file.filter((f) => !gia.has(chiave(f)) && !note.has(this._mandate.get(chiave(f))));
     if (!this.attive.length) this.totale = this.fatte = 0;
     this.totale += nuovi.length;
-    for (const f of nuovi) this.voci.push({ file: f, nome: f.name, chiave: chiave(f), stato: 'attesa', quota: 0, errore: null, codice: 0, prove: 0, note });
+    for (const f of nuovi) {
+      this.voci.push({ file: f, nome: f.name, chiave: chiave(f), stato: 'attesa', quota: 0, errore: null, codice: 0, prove: 0, note });
+    }
     this._muovi();
     return file.length - nuovi.length;
   }

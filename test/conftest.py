@@ -1,7 +1,9 @@
 """L'ambiente delle prove: cartella dati provvisoria, niente rete, puzzle finti preparati una volta sola.
 
-    .venv/Scripts/python.exe -m pytest -q                  tutto
-    .venv/Scripts/python.exe -m pytest -q -m "not lento"   il giro veloce
+    .venv/Scripts/python.exe -m pytest -q            il giro di sempre, senza le lente
+    .venv/Scripts/python.exe -m prove.turno python -m pytest -q -m lento
+                                                     le lente: il motore vero, dalle foto al puzzle finito
+    -m "lento or not lento"                          tutte
 """
 
 from __future__ import annotations
@@ -23,7 +25,8 @@ _casa = tempfile.mkdtemp(prefix="incastro-test-")
 
 
 def pytest_configure(config):
-    config.addinivalue_line("markers", "lento: apre foto grandi o lancia processi; si salta con -m 'not lento'")
+    config.addinivalue_line("markers", "lento: fa i conti veri sulle foto; parte solo se lo si chiede con -m")
+    config.option.markexpr = config.option.markexpr or "not lento"
     config.addinivalue_line("filterwarnings", "ignore:Using `httpx` with `starlette.testclient`")
     # mai la cartella dei puzzle veri, nemmeno per sbaglio
     os.environ["INCASTRO_CASA"] = _casa
