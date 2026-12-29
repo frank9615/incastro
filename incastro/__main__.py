@@ -269,11 +269,11 @@ def _avvisa(frase: str) -> None:
         print(frase, file=sys.stderr)
 
 
-def _diario(cartella: Path) -> None:
+def _diario(cartella: Path, anche_qui: bool) -> None:
     """Quello che va storto resta scritto: serve quando chi usa l'app sa dire solo che non va."""
     file = logging.handlers.RotatingFileHandler(cartella / "incastro.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")
     file.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-    logging.basicConfig(level=logging.WARNING, handlers=[file])
+    logging.basicConfig(level=logging.WARNING, handlers=[file, *[logging.StreamHandler()] * anche_qui])
     log.setLevel(logging.INFO)
     logging.captureWarnings(True)
     threading.excepthook = lambda a: log.error("errore nel thread %s", a.thread and a.thread.name,
@@ -291,7 +291,7 @@ def _avvia(argomenti: list[str] | None) -> int:
     os.environ["INCASTRO_CASA"] = str(cartella)
     try:
         cartella.mkdir(parents=True, exist_ok=True)
-        _diario(cartella)
+        _diario(cartella, anche_qui=o.senza_finestra)
         blocco = _una_sola(cartella, not o.senza_finestra)
     except TimeoutError:
         di("Incastro è già aperto, ma non risponde. Aspetta un momento e riprova; se non basta, riavvia il computer.")
