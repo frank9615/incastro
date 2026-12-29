@@ -22,6 +22,8 @@ from incastro.progetto import Archivio, FotoIllegibile, scrivi_dati, scrivi_json
 
 from .attrezzi import BLU, GIALLO, ROSSO, VERDE, immagine, quadri, quarti, simili
 
+DATI = Path(__file__).parent / "dati"
+
 
 @pytest.fixture
 def archivio(tmp_path) -> Archivio:
@@ -225,16 +227,21 @@ def test_foto_girate(archivio, verso):
             assert simili(quarti(salvata), [ROSSO, VERDE, BLU, GIALLO])
 
 
-def test_foto_dell_iphone(archivio, tmp_path):
-    pillow_heif = pytest.importorskip("pillow_heif")
-    exif = Image.Exif()
-    exif.get_ifd(0x8769)[0xA405] = 24
-    pillow_heif.from_pillow(quadri(640, 480)).save(tmp_path / "IMG_0001.HEIC", quality=90, exif=exif.tobytes())
-    voce = archivio.nuovo("heic").aggiungi_foto(tmp_path / "IMG_0001.HEIC", "IMG_0001.HEIC")
-    assert (voce["larghezza"], voce["altezza"], voce["focale35"]) == (640, 480, 24.0)
+@pytest.mark.parametrize("nome", ["iphone.heic", "iphone-girata.heic"])
+def test_foto_dell_iphone(archivio, nome):
+    """Le apre il sistema. Quella girata è come le fa il telefono: sdraiata, col verso scritto a parte."""
+    voce = archivio.nuovo("heic").aggiungi_foto(DATI / nome, "IMG_0001.HEIC")
+    assert (voce["larghezza"], voce["altezza"]) == (320, 240)
+    assert (voce["focale35"], voce["presa"]) == (24.0, "2026:12:28 18:01:02")
     with Image.open(archivio.elenco()[0].foto_file(voce["id"])) as im:
         assert im.format == "JPEG"
         assert simili(quarti(im), [ROSSO, VERDE, BLU, GIALLO])
+
+
+def test_heic_rovinata(archivio):
+    """La frase dice come fare, anche a chi ha un computer che le HEIC non le sa aprire."""
+    with pytest.raises(FotoIllegibile, match="Mandale dal telefono"):
+        archivio.nuovo("x").aggiungi_foto((DATI / "iphone.heic").read_bytes()[:400], "IMG_0002.HEIC")
 
 
 def _converti(modo: str, formato: str) -> bytes:
