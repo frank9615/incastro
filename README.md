@@ -78,7 +78,8 @@ uv run python -m prove.finto_server --porta 8520 --cartella <cartella con dentro
 
 Le prove in `prove/` misurano un passo alla volta contro la risposta giusta (`prova_pezzi`, `prova_mosaico`,
 `prova_raccolta`, `prova_lati`, `prova_soluzione`, `prova_riconosci`, `prova_motore`, `prova_esempio`); in cima a ogni
-file c'è come si lancia. Sono pesanti: `prove.turno` le mette in fila e aspetta che ci sia memoria libera.
+file c'è come si lancia. Sono pesanti: `prove.turno` ne fa girare una sola alla volta, aspetta che il
+computer sia libero e non le lascia usare più di un quarto del processore e 10 GB di memoria.
 
 I dati di `prove/` stanno fuori dal progetto, nella cartella `incastro-prove` accanto a questa:
 

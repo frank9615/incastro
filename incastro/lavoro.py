@@ -13,6 +13,8 @@ from concurrent.futures import CancelledError, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 
+from . import FILI
+
 _piscina: ProcessPoolExecutor | None = None
 _blocco = threading.Lock()
 _usi, _ultimo = 0, 0.0          # chi la sta usando adesso, e quando ha finito l'ultimo
@@ -20,11 +22,11 @@ _UN_FILO = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 
 
 def quanti() -> int:
-    """Processi da usare: metà dei processori, e non più di quanti ne regge la memoria libera adesso."""
-    n = min(6, (os.cpu_count() or 4) // 2 - 1)
+    """Processi da usare: pochi, perché intanto il computer serve ad altro, e lasciando sempre 4 GB liberi."""
+    n = min(4, (os.cpu_count() or 4) // 2 - 1)
     try:
         import psutil
-        n = min(n, int(psutil.virtual_memory().available / 1.5e9))
+        n = min(n, int((psutil.virtual_memory().available - 4e9) / 1.5e9))
     except ImportError:
         pass
     return max(1, n)
@@ -41,8 +43,10 @@ def rilassa() -> None:
 
 @contextmanager
 def con_calma() -> Iterator[None]:
-    """Il processo dell'app a bassa priorità solo mentre fa conti: la finestra poi torna pronta come prima.
-    Fuori da Windows non si può tornare indietro, e allora resta com'è."""
+    """Il processo dell'app su pochi processori, e a bassa priorità solo mentre fa conti: la finestra poi torna
+    pronta come prima. Fuori da Windows la priorità non si può rialzare, e allora resta com'è."""
+    import cv2
+    cv2.setNumThreads(FILI)
     if os.name != "nt":
         yield
         return
