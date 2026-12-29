@@ -24,6 +24,10 @@ const dopo = (ms) => new Promise((bene) => setTimeout(bene, ms));
 const base = (id = puzzle.id) => `/api/puzzle/${id}`;
 const senzaMoto = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const densita = () => Math.min(devicePixelRatio || 1, 3);
+/** Dalla galleria di un iPhone o di un iPad le foto HEIC arrivano già in JPEG solo se si chiede il JPEG per nome.
+ *  Un iPad si presenta come un Mac: lo tradisce lo schermo che si tocca. */
+const DELLA_GALLERIA = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  ? { accept: 'image/jpeg,image/png' } : {};
 
 /** Una risposta che non arriva in tempo vale come una rete caduta: un telefono non se ne accorge da solo. */
 const entro = (promessa, ms = 12000) => Promise.race([promessa, dopo(ms).then(() => { throw new Errore(MUTO); })]).then((r) => {
@@ -507,11 +511,12 @@ function giro(g) {
   return a < 158 ? 'Quasi mezzo giro' : 'Mezzo giro';
 }
 
-/** «in alto a destra»: in quale parte dell'immagine sta un punto. */
+/** «in alto a destra»: in quale parte dell'immagine sta un punto. Le soglie sono quelle di `fasi/pezzo.js`: dello
+ *  stesso pezzo telefono e computer devono dire la stessa cosa. */
 function zona([x, y], larghezza, altezza) {
-  const v = ['in alto', '', 'in basso'][Math.min(2, Math.floor((3 * y) / altezza))];
-  const o = ['a sinistra', '', 'a destra'][Math.min(2, Math.floor((3 * x) / larghezza))];
-  return [v, o].filter(Boolean).join(' ') || 'al centro';
+  const o = x / larghezza, v = y / altezza;
+  const alto = v < 0.34 ? 'in alto' : v > 0.66 ? 'in basso' : '';
+  return [alto, o < 0.36 ? 'a sinistra' : o > 0.64 ? 'a destra' : ''].filter(Boolean).join(' ') || 'al centro';
 }
 
 /** Una tela grande quanto il suo posto nella pagina, pulita e misurata in punti di pagina. */
@@ -729,8 +734,8 @@ function scatta(radice) {
     }
     disegna();
   };
-  const camera = ingresso({ capture: 'environment' }, arrivano(true)), galleria = ingresso({ multiple: true }, arrivano(false));
-  const cameraScatola = ingresso({ capture: 'environment' }, mandaFigura), galleriaScatola = ingresso({}, mandaFigura);
+  const camera = ingresso({ capture: 'environment' }, arrivano(true)), galleria = ingresso({ multiple: true, ...DELLA_GALLERIA }, arrivano(false));
+  const cameraScatola = ingresso({ capture: 'environment' }, mandaFigura), galleriaScatola = ingresso({ ...DELLA_GALLERIA }, mandaFigura);
   metti(radice, capo, h('section', { class: 't-conto' }, titolo, sotto, barra), buio, consigli, inquadra, azioni,
     camera, galleria, cameraScatola, galleriaScatola);
 

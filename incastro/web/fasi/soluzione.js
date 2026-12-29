@@ -45,7 +45,7 @@ export function monta(radice, ctx) {
   cursore.addEventListener('input', () => sfuma(cursore.value / 100));
   const versoPezzi = h('button', { type: 'button', class: 'capo', onclick: () => sfuma(0, true) }, 'Pezzi');
   const versoFigura = h('button', { type: 'button', class: 'capo', onclick: () => sfuma(1, true) }, 'Figura');
-  const tastoNumeri = bottone('Numeri', { icona: 'testo', 'aria-pressed': String(numeri), su: () => {
+  const tastoNumeri = bottone('Numeri', { icona: 'testo', title: 'Scrivi i numeri sui pezzi', 'aria-pressed': String(numeri), su: () => {
     numeri = !numeri;
     localStorage.setItem('soluzione-numeri', numeri ? 'si' : 'no');
     tastoNumeri.setAttribute('aria-pressed', String(numeri));
