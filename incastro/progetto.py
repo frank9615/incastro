@@ -105,7 +105,7 @@ def apri_immagine(dati: bytes, massimo: float) -> tuple[Image.Image, dict]:
 
 VUOTO = {
     "nome": "", "figura": None, "foto": [], "raccolta": None, "soluzione": None,
-    "montaggio": {"ordine": "bordo", "messi": [], "fissi": {}, "vietati": [], "note": {}},
+    "montaggio": {"ordine": "bordo", "messi": [], "fissi": {}, "vietati": [], "saltati": []},
     "claude": {"messaggi": []},
 }
 

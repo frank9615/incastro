@@ -6,7 +6,6 @@ import argparse
 import pickle
 import time
 
-import cv2
 import numpy as np
 
 from incastro import lavoro
@@ -61,7 +60,8 @@ def main():
         if (tr.righe, tr.colonne) != (righe, col):
             print("GRIGLIA SBAGLIATA")
             return
-    m, sol = sl.risolvi(ind, immagine, angoli, righe, col)
+    m, U = sl.risolvi(ind, immagine, angoli, righe, col)
+    sol = so.Solutore(righe, col, ind.tipi, ind.S, U)
     tappa(f"risolto, costo {m.costo:.0f}")
     noto = np.array([p >= 0 and G[p, 0] >= 0 for p in m.pezzo])
     giusto = np.array([p >= 0 and tuple(G[p]) == (c, g) for c, (p, g) in enumerate(zip(m.pezzo, m.giro, strict=True))])
@@ -87,7 +87,6 @@ def main():
                   f"incastro {m.incastro[c]:.1f}, sicurezza {m.sicurezza[c]}")
     print(f"  totale {time.time() - inizio:.0f}s")
     with open(CARTELLA / "cache" / f"montato_{o.nome}.pkl", "wb") as x:
-        sol.avanzamento = None
         pickle.dump((m, G, noto, giusto, sol), x)
     lavoro.chiudi()
 

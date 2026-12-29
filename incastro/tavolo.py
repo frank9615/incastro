@@ -100,7 +100,7 @@ def _giunte(r: Raccolta, t: Tavolo) -> list[tuple[int, int, np.ndarray]]:
     for f, v in enumerate(r.mosaico.viste):
         if v.gruppo not in t.spazi:
             continue
-        a, b, x = t.spazi[v.gruppo]
+        a, b, _ = t.spazi[v.gruppo]
         p = t.riporta(v.gruppo, q)
         s = v.verso_foto(p)
         bordo = 12
@@ -203,5 +203,32 @@ def intera(cartella: Path, uscita: Path) -> None:
     provvisorio.replace(uscita)
 
 
-def tocca(cartella: Path) -> bool:
-    return (cartella / "tavolo.json").exists()
+def leggi_zona(cartella: Path, dim: tuple[int, int], x: float, y: float, w: float, h: float,
+               massimo: int) -> tuple[np.ndarray, float]:
+    """Un rettangolo di un'immagine a tessere, al livello che basta per non superare `massimo` punti di lato.
+
+    `dim`: larghezza e altezza dell'immagine intera. Restituisce il ritaglio e la sua scala.
+    """
+    x0, y0 = max(0, int(x)), max(0, int(y))
+    x1, y1 = min(dim[0], int(np.ceil(x + w))), min(dim[1], int(np.ceil(y + h)))
+    k = 0
+    while max(x1 - x0, y1 - y0) / 2 ** k > 2 * massimo and (cartella / str(k + 1)).exists():
+        k += 1
+    q = 2 ** k
+    a, b, c, d = x0 // q, y0 // q, max(-(-x1 // q), x0 // q + 1), max(-(-y1 // q), y0 // q + 1)
+    img = np.full((d - b, c - a, 3), VUOTO, np.uint8)
+    for j in range(b // TESSERA, (d - 1) // TESSERA + 1):
+        for i in range(a // TESSERA, (c - 1) // TESSERA + 1):
+            f = cartella / str(k) / f"{i}_{j}.jpg"
+            if not f.exists():
+                continue
+            t = cv2.imdecode(np.fromfile(f, np.uint8), 1)
+            u, v = i * TESSERA - a, j * TESSERA - b
+            sx, sy = max(0, -u), max(0, -v)
+            ex, ey = min(t.shape[1], c - a - u), min(t.shape[0], d - b - v)
+            if ex > sx and ey > sy:
+                img[v + sy:v + ey, u + sx:u + ex] = t[sy:ey, sx:ex]
+    s = min(1.0, massimo / max(img.shape[:2]))
+    if s < 1:
+        img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    return img, s / q

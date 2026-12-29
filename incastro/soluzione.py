@@ -24,6 +24,9 @@ PX = 64                     # pixel per casella dei ritagli su cui si ragiona
 VUOTA, DUBBIO, PROBABILE, SICURO = 0, 1, 2, 3
 STONA = 28.0                # costo di figura e incastri oltre il quale un pezzo è sospetto comunque
 Avanza = Callable[[str, float], None]
+# quello che dice il tavolo vale più di ogni calcolo
+Fissi = dict[int, tuple[int, int]]      # {casella: (pezzo, giro)}: questo pezzo sta qui, provato con le mani
+Vietati = set[tuple[int, int]]          # {(casella, pezzo)}: provato, non entra
 
 
 @dataclass
@@ -31,10 +34,16 @@ class Indizi:
     """Quello che si sa dei pezzi prima di guardare la figura."""
     forme: list[fo.Forma | None]
     misura: float                       # lato di una casella, sul piano del tavolo
-    ritagli: list[tuple]                # (bgr, alfa, origine, scala) a PX pixel per casella
     T: np.ndarray                       # pezzi messi dritti nei quattro giri, in Lab
     M: np.ndarray                       # le loro maschere
     S: np.ndarray                       # costo di ogni coppia di lati (4N, 4N)
+
+    # su disco bastano metà cifre: cento megabyte invece di duecento
+    def __getstate__(self) -> dict:
+        return self.__dict__ | {k: getattr(self, k).astype(np.float16) for k in "TMS"}
+
+    def __setstate__(self, stato: dict) -> None:
+        self.__dict__.update(stato | {k: stato[k].astype(np.float32) for k in "TMS"})
 
     @property
     def tipi(self) -> np.ndarray:
@@ -76,7 +85,7 @@ def prepara(r: Raccolta, avanza: Avanza | None = None) -> Indizi:
     S = so.matrice_lati(forme, combaci, co.confronta_colori(combaci, colori))
     dire("Preparo il confronto con la figura", 0.9)
     T, M = cf.impronte(ritagli, forme)
-    return Indizi(forme, misura, ritagli, cf.in_lab(T), M, S)
+    return Indizi(forme, misura, cf.in_lab(T), M, S)
 
 
 def combaci_punti(forme: list[fo.Forma | None]) -> int:
@@ -142,10 +151,10 @@ def _colori_figura(ind: Indizi, FL: np.ndarray, s: so.Soluzione, righe: int, col
 # --- la soluzione -----------------------------------------------------------------------------
 
 def risolvi(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, colonne: int,
-            fissi: dict[int, tuple[int, int]] | None = None, vietati: set[tuple[int, int]] | None = None,
-            avanza: Avanza | None = None) -> tuple[Montato, so.Solutore]:
-    """Mette ogni pezzo al suo posto. `fissi` {casella: (pezzo, giro)} e `vietati` {(casella, pezzo)}
-    vengono da chi sta montando: quello che dice il tavolo vale più di ogni calcolo.
+            fissi: Fissi | None = None, vietati: Vietati | None = None,
+            avanza: Avanza | None = None) -> tuple[Montato, np.ndarray]:
+    """Mette ogni pezzo al suo posto. Restituisce il puzzle montato e quanto ogni pezzo somiglia a ogni
+    casella (serve a `rifai`).
     """
     dire = avanza or (lambda testo, quota: None)
     angoli = np.asarray(angoli, float)
@@ -177,7 +186,26 @@ def risolvi(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, c
     b = sol.ripassa(sol.cresci(sol.partenze()))     # ripartire da capo a volte trova di meglio
     s = sol.rifinisci(min(a, b, key=lambda x: x.costo))
     dire("Fatto", 1.0)
-    return descrivi(sol, s, angoli), sol
+    return descrivi(sol, s, angoli), U
+
+
+def rifai(ind: Indizi, U: np.ndarray, m: Montato, fissi: Fissi | None = None, vietati: Vietati | None = None,
+          avanza: Avanza | None = None) -> Montato:
+    """Ricalcola in pochi secondi quando dal tavolo arriva una notizia: un pezzo entra, un altro no."""
+    dire = avanza or (lambda testo, quota: None)
+    dire("Ricalcolo", 0.0)
+    sol = so.Solutore(m.righe, m.colonne, ind.tipi, ind.S, U, fissi, vietati,
+                      lambda q, t: dire("Ricalcolo", 0.2 + 0.7 * q) if t == "zone incerte" else None)
+    pezzo, giro = m.pezzo.copy(), m.giro.copy()
+    for c, p in vietati or ():
+        if pezzo[c] == p:
+            pezzo[c] = -1
+    for c, (p, g) in (fissi or {}).items():
+        pezzo[pezzo == p] = -1
+        pezzo[c], giro[c] = p, g
+    s = sol.rifinisci(sol.ripassa(so.Soluzione(pezzo, giro), giri=16))
+    dire("Fatto", 1.0)
+    return descrivi(sol, s, m.angoli)
 
 
 def _bordo_spostato(tipi: np.ndarray, s: so.Soluzione, righe: int, colonne: int) -> tuple[int, int]:
