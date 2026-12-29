@@ -88,12 +88,26 @@ def controlla(esito: str) -> bool:
     def esempio():
         if not (dati / "esempio").is_dir():
             return "non c'è"
-        from incastro.raccolta import analizza_foto
-        foto = sorted((dati / "esempio").glob("foto_*.jpg"))
+        foto = len(list((dati / "esempio").glob("foto_*.jpg")))
         assert foto and all((dati / "esempio" / n).exists() for n in ("figura.jpg", "esempio.json")), "è a metà"
-        pezzi = len(analizza_foto(foto[0]).trovati)
-        assert pezzi > 20, f"{pezzi} pezzi trovati nella prima foto"
-        return f"figura e {len(foto)} foto, {pezzi} pezzi trovati nella prima"
+        return f"figura e {foto} foto"
+
+    def pezzi():
+        # chi cerca i pezzi legge un file di dati suo: deve partire davvero, anche se l'esempio non c'è
+        import cv2
+        import numpy as np
+
+        from incastro.pezzi import trova
+        foto, almeno = dati / "esempio" / "foto_01.jpg", 20
+        if foto.exists():
+            tavolo = cv2.imdecode(np.fromfile(foto, np.uint8), cv2.IMREAD_COLOR)
+        else:
+            tavolo, almeno = np.full((600, 800, 3), 90, np.uint8), 1
+            for x, y in np.ndindex(5, 4):
+                cv2.rectangle(tavolo, (100 + 150 * x, 60 + 140 * y, 60, 60), (60, 160, 220), -1)
+        quanti = len(trova(tavolo)[0])
+        assert quanti >= almeno, f"{quanti} trovati"
+        return f"{quanti} trovati in {foto.name if foto.exists() else 'un disegno'}"
 
     prova("versione", lambda: metadata.version("incastro"))
     prova("processi", processi)
@@ -101,6 +115,7 @@ def controlla(esito: str) -> bool:
     prova("carta", carta)
     prova("pagine", pagine)
     prova("esempio", esempio)
+    prova("pezzi", pezzi)
     prova("finestra", lambda: import_module(
         "webview.platforms.winforms" if sys.platform == "win32" else "webview.platforms.cocoa").__name__)
     prova("server", lambda: import_module("incastro.server").__name__)
