@@ -792,7 +792,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                          f"{q + 1}: {o.stanza(q)}; {o.descrivi(c, q, g)}; scambiandoli {t[q]:+.0f} punti; lato_su {g + 1}")
             altro = next(int(k) for k in np.argsort(costi[q]) if k != g)
             peggio = float(costi[q][altro] - costi[q][g])
-            if q == ora and peggio < 40:        # i lati permettono anche di girarlo in un altro modo
+            if q == ora and peggio < 2.5 * BILICO:      # i lati permettono anche di girarlo in un altro modo
                 disegni.append((q + 1, altro, f"girato {peggio:+.0f}"))
                 righe.append(f"{q + 1}: lo stesso di adesso girato in un altro modo; {o.descrivi(c, q, altro)}; "
                              f"{peggio:+.0f} punti; lato_su {altro + 1}")
