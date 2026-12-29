@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+import cv2
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -20,10 +21,10 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from incastro import disegni, guida, raccolta
+from incastro import disegni, guida, raccolta, tavolo
 from incastro import rete as rete_vera
 from incastro.motore import Motore, NonPronto
-from incastro.progetto import Archivio, FotoIllegibile
+from incastro.progetto import Archivio, FotoIllegibile, apri_immagine
 
 WEB = Path(__file__).resolve().parents[1] / "incastro" / "web"
 code: set[asyncio.Queue] = set()
@@ -281,6 +282,43 @@ async def montaggio(r):
     return JSONResponse({"puzzle": await run_in_threadpool(traduci, p), "cambiate": cambiate})
 
 
+# «Che pezzo è?» recitato: qualunque foto arrivi, risponde coi pezzi di questa zona del tavolo girata di un quarto
+# a destra. La foto che torna davvero la fa `python -m prove.finto_server --foto uscita.jpg --cartella ...`.
+ZONA = (3900, 2500, 1500, 1125)
+
+
+async def riconosci(r):
+    p, dati = _p(r), await r.body()
+
+    def fai():
+        im, _ = apri_immagine(dati, 24.5e6)
+        time.sleep(2.5)
+        t, m = (json.loads(p.file(f"{n}.json").read_text()) for n in ("tavolo", "montato"))
+        x, y, w, h = ZONA
+        k = im.width / h
+        posto = {c["n"]: (i, c["g"]) for i, c in enumerate(m["caselle"]) if c.get("n") and "g" in c}
+        dentro = [q for q in t["pezzi"] if all(x < a < x + w for a in q["p"][::2]) and all(y < b < y + h for b in q["p"][1::2])]
+        fuori = []
+        for i, q in enumerate(dentro):
+            # un quarto di giro a destra: (a, b) -> (h - b, a)
+            sagoma = [round(v * k) for a, b in zip(q["p"][::2], q["p"][1::2], strict=True) for v in (h - (b - y), a - x)]
+            centro = [round((h - (q["c"][1] - y)) * k), round((q["c"][0] - x) * k)]
+            casella, g = posto.get(q["n"], (None, None))
+            voce = {"p": sagoma, "c": centro, "n": q["n"], "s": 1 if i == 3 else 3, "casella": casella,
+                    "g": None if g is None else round((g - 90 + 180) % 360 - 180, 1)}
+            if i == 1:
+                voce |= {"n": None, "s": 1, "casella": None, "g": None}
+            fuori.append(voce)
+        return {"larghezza": im.width, "altezza": im.height, "pezzi": fuori}
+    return JSONResponse(await run_in_threadpool(fai))
+
+
+def foto_di_prova(p, uscita):
+    t = json.loads(p.file("tavolo.json").read_text())
+    im, _ = tavolo.leggi_zona(p.file("tavolo"), (t["larghezza"], t["altezza"]), *ZONA, 4000)
+    uscita.write_bytes(cv2.imencode(".jpg", cv2.rotate(im, cv2.ROTATE_90_CLOCKWISE), [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes())
+
+
 async def file(r):
     return FileResponse(_p(r).file(r.path_params["nome"] + ".json"))
 
@@ -348,7 +386,8 @@ rotte = [
     Route(P, puzzle, methods=["GET", "PATCH", "DELETE"]), Route(P + "/figura", figura, methods=["POST", "PUT"]), Route(P + "/figura.jpg", figura),
     Route(P + "/foto", foto, methods=["POST"]), Route(P + "/foto/{nome}", foto_una, methods=["GET", "DELETE"]),
     Route(P + "/risolvi", risolvi, methods=["POST"]), Route(P + "/ferma", ferma, methods=["POST"]),
-    Route(P + "/montaggio", montaggio, methods=["POST"]), Route(P + "/claude", claude, methods=["POST"]),
+    Route(P + "/montaggio", montaggio, methods=["POST"]), Route(P + "/riconosci", riconosci, methods=["POST"]),
+    Route(P + "/claude", claude, methods=["POST"]),
     Route(P + "/claude/ferma", claude_ferma, methods=["POST"]), Route(P + "/anteprima.jpg", anteprima), Route(P + "/pezzo/{n:int}.png", pezzo),
     Route(P + "/{nome:str}.json", file), Route(P + "/{strato}/{livello:int}/{nome}", tessera),
     Mount("/web", StaticFiles(directory=WEB)),
@@ -358,9 +397,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--porta", type=int, default=8520)
     ap.add_argument("--cartella", type=Path, required=True)
+    ap.add_argument("--foto", type=Path, help="scrive la foto da dare a riconosci, ed esce")
     o = ap.parse_args()
     raccolta.analizza_foto = None       # niente conti veri qui dentro
     archivio = Archivio(o.cartella)
+    if o.foto:
+        foto_di_prova(next(p for p in archivio.elenco() if p.file("montato.json").exists()), o.foto)
+        raise SystemExit
     motore = Motore(archivio, evento)
     app = Starlette(routes=rotte, lifespan=Vita, exception_handlers={
         KeyError: _errore(404), NonPronto: _errore(409), FotoIllegibile: _errore(415), FileNotFoundError: _errore(404)})
