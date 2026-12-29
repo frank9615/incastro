@@ -45,7 +45,7 @@ for f in $dentro "$app"; do
   [[ "$chi" == - || ("$come" == *"Authority=$chi"* && "$come" == *$'\nTimestamp='*) ]] || no "$f non ha la firma giusta: $come"
 done
 # firmato deve ancora funzionare, e provarlo non deve averlo cambiato
-"$app/Contents/MacOS/Incastro" --controlla "$lavoro/controllo" || no "$(< "$lavoro/controllo")"
+"$app/Contents/MacOS/Incastro" --controlla "$lavoro/controllo" "${qui:h:h}/test/dati/iphone-girata.heic" || no "$(< "$lavoro/controllo")"
 codesign --verify --deep --strict "$app"
 
 ln -s /Applications "$lavoro/disco/Applications"

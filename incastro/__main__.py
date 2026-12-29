@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -94,6 +95,8 @@ class Incastro:
             f.events.closed += chiusa.set
             riempi = threading.Thread(target=self._riempi, args=(f, aperta, chiusa), name="avvio", daemon=True)
             riempi.start()
+            if MAC:
+                _sul_mac(self.spegni)
             icona = Path(__file__).parents[1] / "impacchetta/icona/incastro.ico"    # il programma impacchettato ha la sua
             webview.start(private_mode=False, storage_path=str(self.cartella / "finestra"), localization=PAROLE,
                           icon=str(icona) if icona.exists() else None)
@@ -249,6 +252,32 @@ def _barra_chiara(finestra: int) -> None:
     """La barra del titolo dello stesso colore della testata: l'app è chiara anche quando Windows è scuro."""
     for cosa, valore in ((20, 0), (35, 0xF6F7F5), (36, 0x2B2418)):      # scura?, sfondo, testo (blu, verde, rosso)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(finestra), cosa, ctypes.byref(ctypes.c_int(valore)), 4)
+
+
+def _sul_mac(spegni: Callable[[], None]) -> None:
+    """Quello che sul Mac la finestra non fa da sola."""
+    import AppKit
+    from webview.platforms import cocoa
+
+    class ScaricaIncastro(AppKit.NSObject):
+        """Chiede dove salvare un file. Su uno che c'è già il Mac non scrive, nemmeno dopo «Sostituisci», e non lo dice:
+        resterebbe la guida vecchia."""
+
+        def download_decideDestinationUsingResponse_suggestedFilename_completionHandler_(self, scarico, risposta, nome, vai):
+            p = AppKit.NSSavePanel.savePanel()
+            p.setDirectoryURL_(AppKit.NSURL.fileURLWithPath_(str(Path.home() / "Downloads")))
+            p.setNameFieldStringValue_(nome)
+            dove = p.URL() if p.runModal() == AppKit.NSModalResponseOK else None
+            if dove is not None:
+                Path(dove.path()).unlink(missing_ok=True)
+            vai(dove)
+
+    cocoa.BrowserView.DownloadDelegate = ScaricaIncastro
+    # l'app è chiara anche quando il Mac è scuro: allora anche la barra del titolo
+    cocoa.BrowserView.app.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameAqua))
+    # con «Esci» il programma finisce lì, senza tornare in `nella_finestra`
+    AppKit.NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
+        AppKit.NSApplicationWillTerminateNotification, None, None, lambda _: spegni())
 
 
 def _disegno() -> str:

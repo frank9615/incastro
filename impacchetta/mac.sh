@@ -17,7 +17,7 @@ rm -rf "$uscita/Incastro"        # la stessa cosa, ma non ancora in forma di app
 # il programma si prova da solo, senza finestre: processi figli, foto, PDF, pagine
 controllo="$uscita/controllo.txt"
 bene=0
-"$uscita/Incastro.app/Contents/MacOS/Incastro" --controlla "$controllo" || bene=$?
+"$uscita/Incastro.app/Contents/MacOS/Incastro" --controlla "$controllo" "$radice/test/dati/iphone-girata.heic" || bene=$?
 cat "$controllo"
 if (( bene )); then
   echo "Il programma impacchettato non è a posto: il perché è qui sopra." >&2
