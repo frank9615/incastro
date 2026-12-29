@@ -565,6 +565,7 @@ export function monta(radice, ctx) {
     banda.classList.toggle('pensa', !!pensa);
     scrivi(verso, pensa ? `Tolgo il ${pensa.n} e rifaccio i conti…` : a.n && a.casella != null ? `${comeGira(a.g)}` : '');
 
+    const mettibile = !a.messo && a.n && a.casella != null;
     const guardo = scelta && !pensa && a.foto == null && c.prossima != null && a.casella !== c.prossima && !a.messo;
     const tono = pensa ? null : a.foto != null && !a.n ? ['forse', 'Non lo riconosco: prova a fotografarlo da solo, più da vicino']
       : !a.n ? ['forse', 'Il pezzo che va qui non è nelle foto'] : a.casella == null ? ['forse', 'È avanzato: non gli trovo un posto']
@@ -574,20 +575,27 @@ export function monta(radice, ctx) {
     if (nuovi !== vistoSegni) {
       vistoSegni = nuovi;
       const n = guardo && montato.caselle[c.prossima].n;
-      cambia(segni, tono && h('span', { class: `stato ${tono[0]}` }, tono[1]), a.foto != null && a.n && a.casella != null && !a.messo && h('p', { class: 'detto' }, 'Il verso è rispetto alla foto.'), detto && !pensa && h('p', { class: 'detto' }, detto.testo,
-        detto.numeri?.slice(0, detto.quanti ?? 10).map((k) => [numeroPezzo(k, (x) => guarda({ n: x })), ' ']), detto.numeri?.length > (detto.quanti ?? 10) && `e altri ${detto.numeri.length - (detto.quanti ?? 10)}`),
+      const quanti = detto?.quanti ?? 10, altri = (detto?.numeri?.length || 0) - quanti;
+      cambia(segni,
+        tono && h('span', { class: `stato ${tono[0]}` }, tono[1]),
+        a.foto != null && mettibile && h('p', { class: 'detto' }, 'Il verso è rispetto alla foto.'),
+        detto && !pensa && h('p', { class: 'detto' }, detto.testo,
+          detto.numeri?.slice(0, quanti).map((k) => [numeroPezzo(k, (x) => guarda({ n: x })), ' ']),
+          altri > 0 && `e altri ${altri}`),
         pensa && [corre, staFacendo],
         guardo && h('button', { type: 'button', class: 'rimando', onclick: () => guarda({ casella: c.prossima }) }, `Torna al ${n}, che viene prima`));
     }
 
     // le risposte: quelle che hanno senso per questo pezzo
-    const mettibile = !a.messo && a.n && a.casella != null;
     messo.hidden = !mettibile;
     messo.disabled = nonEntra_.disabled = salta_.disabled = !!pensa;
     nonEntra_.parentNode.hidden = !mettibile;
     nonEntra_.lastChild.textContent = a.forse ? 'Non è lui' : 'Non entra';
     salta_.hidden = a.foto != null;             // se l'ho fotografato, l'ho trovato
-    altraAzione = mettibile ? null : a.messo ? togli : a.n && a.casella == null && a.foto == null ? () => ctx.chiedi(`Il pezzo ${a.n} è avanzato: riesci a trovargli un posto?`) : a.foto != null ? () => mano.scegli() : null;
+    altraAzione = mettibile ? null
+      : a.messo ? togli
+        : a.foto != null ? () => mano.scegli()
+          : a.n && a.casella == null ? () => ctx.chiedi(`Il pezzo ${a.n} è avanzato: riesci a trovargli un posto?`) : null;
     altra.hidden = !altraAzione;
     if (altraAzione) cambia(altra, icona(a.messo ? 'torna' : a.foto != null ? 'fotocamera' : 'claude'), a.messo ? 'Toglilo' : a.foto != null ? 'Un’altra foto' : 'Chiedi a Claude dove va');
 
