@@ -11,7 +11,7 @@ import pytest
 
 from incastro import rete
 
-CASA = ("Wi-Fi", "192.168.1.36")
+CASA = ("Wi-Fi", "192.168.1.50")
 
 
 @pytest.fixture(autouse=True)
@@ -20,19 +20,19 @@ def da_solo(monkeypatch):
 
 
 @pytest.mark.parametrize("schede, uscita, indirizzo, vpn", [
-    ([CASA], "192.168.1.36", "192.168.1.36", None),
+    ([CASA], "192.168.1.50", "192.168.1.50", None),
     # macchine virtuali e contenitori hanno indirizzi che sembrano di casa, ma il telefono lì non arriva
-    ([("vEthernet (WSL)", "172.28.0.1"), ("VirtualBox Host-Only Network", "192.168.56.1"), CASA], "192.168.1.36", "192.168.1.36", None),
+    ([("vEthernet (WSL)", "172.28.0.1"), ("VirtualBox Host-Only Network", "192.168.56.1"), CASA], "192.168.1.50", "192.168.1.50", None),
     ([("Ethernet", "10.0.0.5"), CASA], "10.0.0.5", "10.0.0.5", None),
     # due strade di casa: quella con cui si va su internet
-    ([("Ethernet", "192.168.1.20"), CASA], "192.168.1.36", "192.168.1.36", None),
-    ([("NordLynx", "10.5.0.2"), CASA], "10.5.0.2", "192.168.1.36", "NordLynx"),
+    ([("Ethernet", "192.168.1.20"), CASA], "192.168.1.50", "192.168.1.50", None),
+    ([("NordLynx", "10.5.0.2"), CASA], "10.5.0.2", "192.168.1.50", "NordLynx"),
     ([("utun4", "10.9.0.2"), ("en0", "192.168.0.9")], "10.9.0.2", "192.168.0.9", "utun4"),
     # queste uniscono computer lontani: non disturbano, e non sono la rete di casa
-    ([("Tailscale", "100.90.1.2"), CASA], "192.168.1.36", "192.168.1.36", None),
+    ([("Tailscale", "100.90.1.2"), CASA], "192.168.1.50", "192.168.1.50", None),
     ([("Tailscale", "100.90.1.2")], None, None, None),
     ([], None, None, None),
-    ([CASA], None, "192.168.1.36", None),
+    ([CASA], None, "192.168.1.50", None),
 ])
 def test_quale_indirizzo(monkeypatch, schede, uscita, indirizzo, vpn):
     monkeypatch.setattr(rete, "_schede", lambda: schede)
@@ -48,11 +48,11 @@ def test_schede_vere():
 
 def test_avvisi(monkeypatch):
     monkeypatch.setattr(rete, "bloccato_da_windows", lambda: False)
-    assert rete.avviso("192.168.1.36", None) is None
+    assert rete.avviso("192.168.1.50", None) is None
     assert "Wi-Fi" in rete.avviso(None, None)
-    assert "NordLynx" in rete.avviso("192.168.1.36", "NordLynx")
+    assert "NordLynx" in rete.avviso("192.168.1.50", "NordLynx")
     monkeypatch.setattr(rete, "bloccato_da_windows", lambda: True)
-    assert "Firewall" in rete.avviso("192.168.1.36", None)
+    assert "Firewall" in rete.avviso("192.168.1.50", None)
 
 
 def test_porta_occupata():
@@ -68,7 +68,7 @@ def test_porta_occupata():
         rete.ascolta("203.0.113.7", 50000, tentativi=1)     # un indirizzo che non è di questo computer
 
 
-@pytest.mark.parametrize("indirizzo", ["http://192.168.1.36:8377/t?k=Zk3-_9aBcD0eFgHiJkLmNo", "http://10.0.0.5:8380/t?k=x#/p/6ca102ec"])
+@pytest.mark.parametrize("indirizzo", ["http://192.168.1.50:8377/t?k=Zk3-_9aBcD0eFgHiJkLmNo", "http://10.0.0.5:8380/t?k=x#/p/6ca102ec"])
 def test_il_codice_si_legge(indirizzo):
     """Si disegna l'SVG come fa la pagina e lo si dà a un lettore di codici, come fa il telefono."""
     svg = rete.qr(indirizzo)

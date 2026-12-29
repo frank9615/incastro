@@ -80,8 +80,8 @@ def scheda(p):
 
 
 def _rete():
-    url = "http://192.168.1.36:8377/t?k=esempio"
-    return {"acceso": rete["acceso"], "indirizzo": "192.168.1.36", "telefono": url,
+    url = "http://192.168.1.50:8377/t?k=esempio"
+    return {"acceso": rete["acceso"], "indirizzo": "192.168.1.50", "telefono": url,
             "qr": rete_vera.qr(url), "avviso": None}
 
 
