@@ -79,8 +79,13 @@ export function monta(radice, ctx) {
     h('form', { class: 'cerca', onsubmit: trova }, h('span', {}, 'Cerca un pezzo'), cerca,
       h('button', { type: 'submit', class: 'bottone tondo', 'aria-label': 'Cerca', title: 'Cerca' }, icona('cerca'))),
     h('div', { class: 'fila' }, zoom()));
-  const scarica = h('a', { class: 'bottone', download: '', onclick: () => avviso('Preparo l’immagine intera: la prima volta '
-    + 'ci mette qualche secondo.') }, icona('scarica'), h('span', {}));
+  const scarica = h('a', { class: 'bottone', download: '', onclick: (e) => {
+    if (p.raccolta.stato === 'pronta') avviso('Preparo l’immagine intera: la prima volta ci mette qualche secondo.');
+    else {
+      e.preventDefault();
+      avviso('Sto rifacendo il tavolo: l’immagine si scarica appena ho finito.');
+    }
+  } }, icona('scarica'), h('span', {}));
   barraTavolo.lastChild.append(scarica);
 
   const quale = h('span', { class: 'quale cifre' });
