@@ -423,7 +423,13 @@
 
   .s-foto .consigli li > svg {
     order: -1;
+    justify-self: start;
+    width: auto;
     height: 200px;
+  }
+
+  .s-foto .consigli li > .alto {
+    margin-block: 0;
   }
 }
 
