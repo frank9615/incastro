@@ -62,7 +62,9 @@ Tutto sulla stessa origine. Ogni richiesta porta la chiave: cookie `incastro`, o
 
 | Metodo e percorso | Corpo | Risposta |
 |---|---|---|
-| `GET /api/stato` | | `{versione, puzzle: [Scheda], claude: {trovato, versione, accesso, abbonamento, errore}, rete: {indirizzo, telefono, qr}, telefoni: n}` |
+| `GET /api/stato` | | `{versione, puzzle: [Scheda], claude: {trovato, versione, accesso, abbonamento, errore, comando}, rete: Rete, impostazioni: {claude_da_solo}, telefoni: n}` |
+| `POST /api/impostazioni` | `{claude_da_solo: bool}` | come `/api/stato` |
+| `POST /api/telefono` | `{acceso: bool, puzzle?}` | `Rete` (apre la porta sulla rete di casa solo quando serve: è lì che Windows chiede il permesso) |
 | `POST /api/puzzle` | `{nome?}` | `Puzzle` |
 | `GET /api/puzzle/{id}` | | `Puzzle` |
 | `PATCH /api/puzzle/{id}` | `{nome}` | `Puzzle` |
@@ -79,6 +81,7 @@ Tutto sulla stessa origine. Ogni richiesta porta la chiave: cookie `incastro`, o
 | `GET /api/puzzle/{id}/tavolo.json` | | `Scena` del tavolo |
 | `GET /api/puzzle/{id}/montato.json` | | `Scena` del puzzle finito |
 | `GET /api/puzzle/{id}/{strato}/{livello}/{x}_{y}.jpg` | strato: `tavolo`, `montato`, `figura` | una tessera |
+| `GET /api/puzzle/{id}/anteprima.jpg` | | la figura in piccolo (900 punti): dopo la soluzione ha i tagli dei pezzi, a colori quelli già messi e spenti gli altri |
 | `GET /api/puzzle/{id}/pezzo/{numero}.png` | `?px=300` | il pezzo da solo, sfondo trasparente, girato come sul tavolo |
 | `GET /api/puzzle/{id}/tavolo.jpg` | | l'immagine unica intera (scaricamento) |
 | `GET /api/puzzle/{id}/mappa.pdf` | | la guida da stampare |
@@ -98,7 +101,7 @@ Tutto sulla stessa origine. Ogni richiesta porta la chiave: cookie `incastro`, o
   "id": "6ca102ec", "nome": "Il cervo magico", "creato": 1798502714.2, "aggiornato": 1798502744.6,
   "figura": null,
   "foto": [], "raccolta": null, "soluzione": null,
-  "montaggio": {"ordine": "bordo", "messi": [0, 1], "saltati": [], "prossima": 2, "fatti": 2, "totale": 1008},
+  "montaggio": {"ordine": "bordo", "messi": [0, 1], "saltati": [], "prossima": 2, "seguenti": [3, 4], "fatti": 2, "totale": 1008},
   "claude": {"stato": "fermo", "compito": null, "messaggi": []},
   "lavoro": null
 }
@@ -112,10 +115,19 @@ Tutto sulla stessa origine. Ogni richiesta porta la chiave: cookie `incastro`, o
 - `raccolta`: `{stato, pezzi, bordo, gruppi, avvisi: {tagliato: 8, attaccato: 51}, larghezza, altezza, casella, versione, errore}`.
   `stato`: `in corso`, `pronta`, `errore`, `fermato`. Parte da sola 2,5 secondi dopo l'ultima foto.
 - `soluzione`: `{stato, righe, colonne, messi, sicuri, probabili, dubbi, vuote, avanzati, angoli, versione, errore}`.
-- `montaggio`: `messi` e `saltati` sono caselle; `prossima` è la casella da fare adesso (null = finito).
+- `montaggio`: `messi` e `saltati` sono caselle; `prossima` è la casella da fare adesso (null = finito);
+  `seguenti` le 12 dopo quella.
 - `claude`: `stato` `fermo` o `al lavoro`; `compito` `scatola`, `controllo`, `chat` o null;
   `messaggi[]`: `{id, da: "tu" | "claude" | "app", testo, quando, azioni: [frasi brevi], pezzi: [numeri]}`.
 - `lavoro`: `{tipo: "foto" | "raccolta" | "soluzione", testo, quota: 0..1, iniziato}` o null.
+
+`Rete`: `{acceso, indirizzo, telefono, qr, avviso}`: `telefono` è l'indirizzo completo da aprire (`http://192.168.1.36:8377/t?k=...`),
+`qr` lo stesso come SVG, `avviso` una frase se qualcosa può impedire il collegamento (per esempio una VPN accesa).
+`claude.comando`: la riga da incollare in un terminale per dare il puzzle a una sessione qualsiasi di Claude Code;
+c'è solo nelle risposte a questo computer, mai al telefono.
+
+`claude_da_solo` (di partenza sì): Claude legge la scatola appena arriva la figura e controlla i pezzi dubbi appena il
+puzzle è risolto, senza che nessuno lo chieda. Se è no, lo fa solo a richiesta.
 
 `Scheda` (elenco iniziale): `{id, nome, aggiornato, figura: url | null, pezzi, fatti, totale, fase}` con `fase`:
 `figura`, `foto`, `soluzione`, `montaggio`, `finito`.
@@ -147,6 +159,9 @@ Livello 0 = piena risoluzione, ogni livello dimezza. Le coordinate sono punti de
 - `{"tipo": "telefoni", "collegati": n}`.
 
 ## Pagina
+
+`/` è la pagina del computer (`web/index.html`), `/t` quella del telefono (`web/telefono.html`), `/web/...` i file.
+Percorsi della pagina: `#/` elenco, `#/p/<id>/figura`, `/foto`, `/soluzione`, `/montaggio`.
 
 Niente framework e niente passaggi di costruzione: moduli ES, CSS a mano, tutto servito dall'app (nessuna
 risorsa da internet: deve andare anche senza rete). `web/nucleo.js` ha lo stato, le chiamate, gli eventi e i
