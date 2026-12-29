@@ -4,14 +4,14 @@
 import { avanzamento, bottone, cambia, conferma, conta, guaio, h, icona, numeroPezzo, plurale, posto, scrivi } from '../nucleo.js';
 import { Mappa } from '../mappa.js';
 import { Palco, senzaMoto } from './volo.js';
-import { Ritratto, Tavoletta, colonna, comeGira, riga, zona } from './pezzo.js';
+import { Ritratto, Tavoletta, colonna, comeGira, riga, ritagliaStrato, zona } from './pezzo.js';
 
 const GRUPPI = [
   { id: 'sicuri', uno: 'sicuro', molti: 'sicuri', testo: 'Combaciano coi vicini e con la figura.' },
   { id: 'probabili', uno: 'quasi sicuro', molti: 'quasi sicuri', testo: 'Tornano bene, manca solo una conferma.' },
   { id: 'dubbi', uno: 'dubbio', molti: 'dubbi', testo: 'Lì ci starebbe bene anche un altro pezzo.' },
   { id: 'vuote', uno: 'posto vuoto', molti: 'posti vuoti', testo: 'Il pezzo giusto non è nelle foto.' },
-  { id: 'avanzati', uno: 'pezzo avanzato', molti: 'pezzi avanzati', testo: 'Non trovano posto: li decidi tu.' },
+  { id: 'avanzati', uno: 'avanzato', molti: 'avanzati', testo: 'Pezzi senza un posto: li decidi tu.' },
 ];
 
 const FIDUCIA = {
@@ -160,7 +160,7 @@ export function monta(radice, ctx) {
     mappa.forme(sagome);
     // solo le sagome: attorno al puzzle e nei posti vuoti si vede il fondo della scena
     mappa.maschera('montato', new Set(scena.caselle.flatMap((c, k) => (c.n ? [k] : []))));
-    mappa.maschera('figura', new Set(scena.caselle.keys()));
+    buchi();
     velo();
     disegnaPannello(p);
   }
@@ -177,6 +177,13 @@ export function monta(radice, ctx) {
     if (!c.n) return { bordo: 'rgb(255 255 255 / 0.55)', spessore: 1.5, testo: '' };
     if (c.s === 1) return { bordo: 'rgb(255 255 255 / 0.95)', spessore: 1.5, testo, sopra: true };
     return { bordo: `rgb(20 28 32 / ${(0.1 + 0.42 * quota).toFixed(2)})`, spessore: 1, testo };
+  }
+
+  /** Guardando un posto vuoto, nei buchi si vede la figura: è così che è fatto il pezzo da cercare. */
+  function buchi() {
+    const vuota = scelta?.casella != null && !scena.caselle[scelta.casella].n;
+    mappa.maschera('figura', new Set(vuota ? vociDi('vuote').map((v) => v.casella) : scena.caselle.keys()));
+    mappa.opacita('figura', vuota ? 1 : quota);
   }
 
   function velo() {
@@ -197,7 +204,8 @@ export function monta(radice, ctx) {
     if (cursore.value !== String(Math.round(v * 100))) cursore.value = Math.round(v * 100);
     versoPezzi.classList.toggle('acceso', v < 0.5);
     versoFigura.classList.toggle('acceso', v >= 0.5);
-    mappa?.opacita('figura', v, anima);
+    if (mappa && scena && scelta?.casella != null) buchi();
+    else mappa?.opacita('figura', v, anima);
     mappa?.ridisegna();
   }
 
@@ -243,6 +251,7 @@ export function monta(radice, ctx) {
       }
     }
     if (novita?.casella !== voce.casella) novita = null;
+    if (mappa) buchi();
     mappa?.ridisegna();
     if (voce.casella != null && muovi) porta(voce.casella);
     disegnaPannello(ctx.puzzle);
@@ -253,6 +262,7 @@ export function monta(radice, ctx) {
     const era = giro;
     scelta = giro = novita = null;
     velo();
+    if (mappa) buchi();
     mappa?.ridisegna();
     if (era && anima) mappa?.inquadra({ tutto: true });
     disegnaPannello(ctx.puzzle);
@@ -375,7 +385,7 @@ export function monta(radice, ctx) {
   const vivo = h('span', {}, 'Claude li sta guardando');
   function claudeSuiDubbi(controlla, c, sa) {
     if (controlla) return h('p', { class: 'claude-lavora' }, icona('claude'), vivo, bottone('Ferma', { quieto: true, su: () => ctx.post('claude/ferma') }));
-    if (!sa?.trovato || !sa?.accesso) return h('p', { class: 'minuto piano' }, 'Con Claude collegato li controlla lui. ', h('button', { type: 'button', class: 'rimando', onclick: () => ctx.chiedi() }, 'Come si collega'));
+    if (!claudePronto()) return h('p', { class: 'minuto piano' }, 'Con Claude collegato li controlla lui. ', h('button', { type: 'button', class: 'rimando', onclick: () => ctx.chiedi() }, 'Come si collega'));
     return bottone('Falli controllare a Claude', { icona: 'claude', disabled: c.stato !== 'fermo', su: () => ctx.post('claude', { compito: 'controllo' }) });
   }
 
@@ -392,27 +402,27 @@ export function monta(radice, ctx) {
     const g = giro && giro.nome && GRUPPI.find((x) => x.id === giro.nome);
     const intestazione = giro ? `${giro.titolo || maiuscola(g?.uno || 'pezzo')} ${conta(giro.i + 1)} di ${conta(giro.voci.length)}` : 'Questo pezzo';
     const messo = casella != null && p.montaggio.messi.includes(casella);
-    const nuovo = riempi(`pezzo|${versione}|${casella}|${n}|${giro?.nome}|${giro?.i}|${pensa}|${messo}|${novita?.prima}`,
+    riempi(`pezzo|${versione}|${casella}|${n}|${giro?.nome}|${giro?.i}|${pensa}|${messo}|${novita?.prima}`,
       () => h('header', { class: 'fila larga' }, h('h2', {}, intestazione), h('div', { class: 'fila' },
         giro && giro.voci.length > 1 && bottone('Precedente', { solo: true, icona: 'sinistra', 'data-fuoco': 'prima', su: () => vaiA(-1) }),
         giro && giro.voci.length > 1 && bottone('Successivo', { solo: true, icona: 'destra', 'data-fuoco': 'dopo', su: () => vaiA(1) }),
         bottone('Chiudi', { solo: true, icona: 'chiudi', 'data-fuoco': 'chiudi', su: () => chiudi() }))),
-      () => h('div', { class: 'cartoncino' }, n ? ritratto.e : h('span', { class: 'vuoto' }, icona('pezzo')),
+      () => h('div', { class: 'cartoncino' }, ritratto.e,
         h('div', { class: 'dove' }, n ? h('strong', { class: 'cifra' }, String(n)) : h('strong', { class: 'cifra manca' }, 'vuoto'),
           casella != null ? h('p', {}, `riga ${riga(casella, scena.colonne)}`, h('br'), `colonna ${colonna(casella, scena.colonne)}`) : h('p', {}, 'senza posto'))),
       () => (pensa ? h('p', { class: 'nota' }, icona('riprova'), h('span', {}, `Tolgo il ${n} e cerco chi va al suo posto. Qualche secondo.`)) : giudizio(c, n, messo)),
       !pensa && novita && (() => h('p', { class: 'minuto piano' }, cheCambia(n))),
-      n && tavolo && (() => sulTavolo(n, c)),
       n && casella != null && !messo && (() => h('div', { class: 'fila' },
         bottone(pensa ? 'Ricalcolo' : 'Non è lui', { icona: 'vietato', disabled: pensa, title: 'Toglie questo pezzo da qui e cerca quello giusto', 'data-fuoco': 'non', su: () => nonELui(casella) }),
         claudePronto() && bottone('Chiedi a Claude', { icona: 'claude', disabled: pensa || p.claude.stato !== 'fermo', su: () => ctx.chiedi(`Guarda il pezzo ${n}, ${posto(casella, scena.colonne)}: è davvero il suo posto?`) }))),
       n && casella == null && (() => h('div', { class: 'fila' }, bottone('Chiedi a Claude dove va', { icona: 'claude', su: () => ctx.chiedi(`Il pezzo ${n} è avanzato: riesci a trovargli un posto?`) }))),
+      n && tavolo && (() => sulTavolo(n, c)),
       () => h('footer', {}, bottone(p.montaggio.fatti ? 'Continua a montare' : 'Comincia a montare', { icona: 'indica', forte: true, grande: true, su: () => ctx.vai('montaggio') })));
-    const chi = `${n}|${c?.g}`;
-    if (n && (nuovo || ultimoRitratto !== chi)) {
-      if (ultimoRitratto !== chi) ritratto.mostra(ctx.pezzo(n), c?.g ?? 0);
-      ultimoRitratto = chi;
-    }
+    const chi = n ? `${n}|${c?.g}` : `vuota ${casella}|${versione}`;
+    if (ultimoRitratto === chi) return;
+    ultimoRitratto = chi;
+    if (n) ritratto.mostra(ctx.pezzo(n), c?.g ?? 0);
+    else ritagliaStrato(scena, ctx.strato('figura', scena).url, c.p).then((u) => ultimoRitratto === chi && ritratto.mostra(u, 0, { fermo: true })).catch(() => {});
   }
 
   function cheCambia(n) {
@@ -424,7 +434,7 @@ export function monta(radice, ctx) {
   const claudePronto = () => ctx.stato?.claude?.trovato && ctx.stato.claude.accesso;
 
   function giudizio(c, n, messo) {
-    if (!n) return h('p', { class: 'nota' }, icona('cerca'), h('span', {}, 'Il pezzo che va qui non è fra quelli fotografati. Cercalo, poi aggiungi una foto e risolvi di nuovo.'));
+    if (!n) return h('p', { class: 'nota' }, icona('cerca'), h('span', {}, 'Il pezzo che va qui non è fra quelli fotografati. Dalla figura è fatto così: cercalo, poi aggiungi una foto e risolvi di nuovo.'));
     if (!c) return h('p', { class: 'nota' }, icona('domanda'), h('span', {}, 'Non gli trovo un posto. Può essere di un altro puzzle, oppure nella foto è venuto male.'));
     if (messo) return h('p', { class: 'nota bene' }, icona('fatto-cerchio'), h('span', {}, 'L’hai già messo: il suo posto è questo.'));
     const [tono, parola, testo] = FIDUCIA[c.s] || FIDUCIA[1];

@@ -69,6 +69,29 @@ export function leggiPezzo(url) {
   return p;
 }
 
+/** Una sagoma ritagliata dalle tessere di uno strato, come indirizzo di un'immagine. Serve quando il pezzo non
+ *  c'è: per far vedere, dalla figura, com'è fatto quello da cercare. */
+export async function ritagliaStrato(scena, url, p) {
+  const T = scena.tessera, x = p.filter((_, i) => i % 2 === 0), y = p.filter((_, i) => i % 2);
+  const x0 = Math.max(0, Math.floor(Math.min(...x)) - 2), y0 = Math.max(0, Math.floor(Math.min(...y)) - 2);
+  const w = Math.min(scena.larghezza, Math.ceil(Math.max(...x)) + 2) - x0, hh = Math.min(scena.altezza, Math.ceil(Math.max(...y)) + 2) - y0;
+  const t = Object.assign(document.createElement('canvas'), { width: w, height: hh }), c = t.getContext('2d');
+  c.translate(-x0, -y0);
+  c.beginPath();
+  for (let i = 0; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]);
+  c.clip();
+  const attese = [];
+  for (let b = Math.floor(y0 / T); b * T < y0 + hh; b++) {
+    for (let a = Math.floor(x0 / T); a * T < x0 + w; a++) {
+      const im = new Image();
+      im.src = url(0, a, b);
+      attese.push(im.decode().then(() => c.drawImage(im, a * T, b * T), () => null));
+    }
+  }
+  await Promise.all(attese);
+  return t.toDataURL('image/png');
+}
+
 const polare = (r, gradi) => [r * Math.sin((gradi * Math.PI) / 180), -r * Math.cos((gradi * Math.PI) / 180)].map((v) => v.toFixed(2)).join(' ');
 
 /** Il pezzo fotografato: compare com'è sul tavolo e si gira da solo come va messo, con la freccia che dice il

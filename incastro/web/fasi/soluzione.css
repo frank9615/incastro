@@ -404,16 +404,6 @@
   background: var(--cartone) url("../cartone.webp") 0 0 / 384px;
 }
 
-.s-soluzione .cartoncino .vuoto {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 148px;
-  aspect-ratio: 1;
-  color: var(--cartone-scuro);
-  font-size: 84px;
-}
-
 .s-soluzione .cartoncino .dove {
   display: grid;
   gap: 8px;
@@ -438,5 +428,19 @@
 @media (max-width: 1240px) {
   .s-soluzione .consolle {
     padding-left: 16px;
+  }
+}
+
+@media (max-height: 780px) {
+  .s-soluzione .pannello {
+    gap: 14px;
+  }
+
+  .s-soluzione .cartoncino {
+    padding-block: 4px;
+  }
+
+  .s-soluzione .cartoncino .ritratto {
+    width: 128px;
   }
 }
