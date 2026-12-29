@@ -23,6 +23,7 @@ _casa = tempfile.mkdtemp(prefix="incastro-test-")
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "lento: apre foto grandi o lancia processi; si salta con -m 'not lento'")
+    config.addinivalue_line("filterwarnings", "ignore:Using `httpx` with `starlette.testclient`")
     # mai la cartella dei puzzle veri, nemmeno per sbaglio
     os.environ["INCASTRO_CASA"] = _casa
 
