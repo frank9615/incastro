@@ -1,17 +1,18 @@
-"""Claude al lavoro davvero, dentro il server vero: quanto sbaglia gli angoli, quanti pezzi scambiati ritrova, che
-cosa risponde. Ogni prova è un lancio di Claude Code con l'abbonamento di chi la fa partire: poche e mirate.
+"""Claude al lavoro davvero, dentro il server vero: quanto sbaglia gli angoli, quanti pezzi scambiati ritrova,
+che cosa risponde. Ogni prova è un lancio di Claude Code con l'abbonamento di chi la fa partire: poche e
+mirate.
 
-    python -m prove.prova_claude scatola foto.jpg [foto.json con gli angoli veri] ...
-    python -m prove.prova_claude rovina cartella/di/un/puzzle/risolto dove/metterlo     (senza Claude)
-    python -m prove.prova_claude controllo cartella/rovinata
-    python -m prove.prova_claude chat cartella/di/un/puzzle "Dove va il 231?" "Da dove comincio?"
-    python -m prove.prova_claude ferma cartella/rovinata 40
+python -m prove.prova_claude scatola foto.jpg [foto.json con gli angoli veri] ... python -m prove.prova_claude
+rovina cartella/di/un/puzzle/risolto dove/metterlo [bilico|nascoste] (senza Claude) python -m
+prove.prova_claude controllo cartella/rovinata python -m prove.prova_claude chat cartella/di/un/puzzle "Dove
+va il 231?" "Da dove comincio?" python -m prove.prova_claude ferma cartella/rovinata 40
 
 Il puzzle si copia in una cartella provvisoria: l'originale non cambia.
 """
 
 import base64
 import json
+import logging
 import pickle
 import shutil
 import sys
@@ -134,59 +135,85 @@ def scatola(voci: list[str]) -> None:
 
 # --- il controllo ------------------------------------------------------------------------------------
 
-def rovina(da: Path, dove: Path, coppie: int = 4, incerte: int = 6, seme: int = 1) -> None:
-    """Scambia alcune coppie di pezzi che si somigliano e convince il calcolo che vada bene così; ad altre caselle
-    giuste toglie la sicurezza. Così i numeri da soli non bastano a capire quali sono sbagliate."""
+def rovina(da: Path, dove: Path, modo: str = "bilico", seme: int = 1) -> None:
+    """Rovina di proposito un puzzle risolto, e convince il calcolo che vada bene così.
+
+    `bilico`: quattro coppie scambiate e tre giuste, tutte quasi alla pari col loro rivale: i numeri dicono
+    dove guardare ma non chi ha ragione. `nascoste`: due coppie e un giro a tre di cui il calcolo è convinto:
+    stanno in mezzo ai dubbi giusti, e solo guardando ci si accorge.
+    """
     shutil.rmtree(dove, ignore_errors=True)
     shutil.copytree(da, dove / "puzzle" / da.name)
     a = Archivio(dove)
     p, motore, rng = a.apri(da.name), Motore(a, lambda *x: None), np.random.default_rng(seme)
     c = motore.caldo(p)
     m, U = c.montato, c.U.astype(np.float32).copy()
-    giusti = m.pezzo.copy()
+    giusti, giro_giusto = m.pezzo.copy(), m.giro.copy()
+    nome = [f"r{x // m.colonne + 1} c{x % m.colonne + 1}" for x in range(len(giusti))]
     sol = so.Solutore(m.righe, m.colonne, c.indizi.tipi, c.indizi.S, U)
     margini, rivali = sol._margini(so.Soluzione(m.pezzo, m.giro))
     dove_sta = np.full(sol.P, -1)
     dove_sta[m.pezzo[m.pezzo >= 0]] = np.nonzero(m.pezzo >= 0)[0]
-    scambi, usate = [], set(np.nonzero(m.sicurezza == DUBBIO)[0].tolist())
-    for x in np.argsort(margini):
-        y = int(dove_sta[rivali[x]]) if rivali[x] >= 0 else -1
-        attorno = set(sol._allarga([int(x), y], 2)) if y >= 0 else set()
-        if y < 0 or attorno & usate:
-            continue
-        usate |= {int(x), y}
-        scambi.append((int(x), y, float(margini[x])))
-        if len(scambi) == coppie + incerte:
-            break
-    rng.shuffle(scambi)
-    sbagliate = []
-    for k, (x, y, perdita) in enumerate(scambi):
-        x, y = int(x), int(y)
-        px, py = int(m.pezzo[x]), int(m.pezzo[y])
-        gx = int(sol.costi_casella(x, m.pezzo, m.giro)[py].argmin())
-        gy = int(sol.costi_casella(y, m.pezzo, m.giro)[px].argmin())
-        scarto = float(rng.uniform(1, 9))       # di quanto il calcolo crede all'una o all'altra
-        aiuto = (float(perdita) + (scarto if k < coppie else -scarto)) / 2
-        U[x, py, gx] -= aiuto
-        U[y, px, gy] -= aiuto
-        if k < coppie:
-            sbagliate += [x, y]
-            m.pezzo[x], m.pezzo[y], m.giro[x], m.giro[y] = py, px, gx, gy
+    usate = set(np.nonzero(m.sicurezza == DUBBIO)[0].tolist())
+
+    def gruppi(quanti: int, grandi: int):
+        """Caselle lontane fra loro che si scambierebbero i pezzi col danno più piccolo."""
+        for x in map(int, np.argsort(margini)):
+            g = [x]
+            while len(g) < grandi:
+                costi = np.stack([sol.costi_casella(g[-1], m.pezzo, m.giro).min(1)])[0]
+                costi[[m.pezzo[k] for k in g]] = np.inf
+                y = int(dove_sta[rivali[x]]) if len(g) == 1 and rivali[x] >= 0 else int(dove_sta[costi.argmin()])
+                if y < 0 or y in g:
+                    break
+                g.append(y)
+            if len(g) == grandi and not set().union(*(sol._allarga([k], 2) for k in g)) & usate:
+                usate.update(g)
+                yield g
+                quanti -= 1
+                if not quanti:
+                    return
+
+    def scambia(g: list[int], quanto_convinto: float, davvero: bool) -> None:
+        """Ognuna prende il pezzo della seguente. Il calcolo lo preferisce (o quasi) di `quanto_convinto`
+        punti."""
+        prima = sol.totale(m.pezzo, m.giro)
+        pezzo, giro = m.pezzo.copy(), m.giro.copy()
+        for k, x in enumerate(g):
+            pezzo[x] = m.pezzo[g[(k + 1) % len(g)]]
+            giro[x] = int(sol.costi_casella(x, m.pezzo, m.giro)[pezzo[x]].argmin())
+        aiuto = (sol.totale(pezzo, giro) - prima + quanto_convinto) / len(g)
+        for x in g:
+            if modo == "bilico":        # il pezzo sbagliato sembra somigliare alla figura
+                U[x, pezzo[x], giro[x]] -= aiuto
+            else:                       # quello giusto sembra non somigliare: un riflesso, un bollino sulla scatola
+                U[x, m.pezzo[x]] += aiuto
+        if davvero:
+            m.pezzo[:], m.giro[:] = pezzo, giro
+
+    if modo == "bilico":
+        tutti = list(gruppi(7, 2))
+        rng.shuffle(tutti)
+        sbagliati, incerti = tutti[:4], tutti[4:]
+    else:
+        sbagliati, incerti = [*gruppi(2, 2), *gruppi(1, 3)], []
+    for g in incerti:
+        scambia(g, -float(rng.uniform(1, 9)), davvero=False)
+    for g in sbagliati:
+        scambia(g, float(rng.uniform(1, 9) if modo == "bilico" else rng.uniform(18, 28)), davvero=True)
     sol = so.Solutore(m.righe, m.colonne, c.indizi.tipi, c.indizi.S, U)
-    s = so.Soluzione(m.pezzo, m.giro)
-    s.costo = sol.totale(s.pezzo, s.giro)
-    nuovo = soluzione.descrivi(sol, s, m.angoli)
+    # quello che il calcolo da solo rimetterebbe a posto non serve a provare gli occhi
+    nuovo = soluzione.rifai(c.indizi, U, soluzione.descrivi(
+        sol, so.Soluzione(m.pezzo, m.giro, sol.totale(m.pezzo, m.giro)), m.angoli))
     motore._pubblica(p, c, nuovo, U, p.leggi_figura(), p.dati["figura"]["file"], True, lambda *x: None)
-    fermo = soluzione.rifai(c.indizi, U, nuovo)
     motore.chiudi()
+    sbagliate = np.nonzero(nuovo.pezzo != giusti)[0].tolist()
     with open(dove / "verita.pkl", "wb") as f:
-        pickle.dump({"giusti": giusti, "sbagliate": sbagliate}, f)
-    nome = [f"r{x // m.colonne + 1} c{x % m.colonne + 1}" for x in range(sol.N)]
-    print("scambiate:", [(nome[x], nome[y], round(float(t), 1)) for x, y, t in scambi[:coppie]])
-    print("giuste ma incerte:", [(nome[x], nome[y], round(float(t), 1)) for x, y, t in scambi[coppie:]])
-    print("sicurezza delle scambiate:", [(nome[x], int(nuovo.sicurezza[x]), round(float(nuovo.margine[x]), 1)) for x in sbagliate])
-    print("dubbi e probabili:", int((nuovo.sicurezza < SICURO).sum()),
-          "| senza decisioni il ricalcolo cambia", int((fermo.pezzo != nuovo.pezzo).sum()), "caselle")
+        pickle.dump({"giusti": giusti, "giri": giro_giusto, "sbagliate": sbagliate}, f)
+    print("scambiate:", [[nome[x] for x in g] for g in sbagliati], "| giuste ma incerte:", [[nome[x] for x in g] for g in incerti])
+    print("delle scambiate, sicurezza e margine:", [(nome[x], int(nuovo.sicurezza[x]), round(float(nuovo.margine[x]), 1))
+                                                    for x in sbagliate])
+    print("dubbi e probabili:", int((nuovo.sicurezza < SICURO).sum()))
 
 
 def _misura(p: Prova, verita: dict, prima: np.ndarray, durata: float) -> None:
@@ -227,11 +254,13 @@ def chat(cartella: Path, domande: list[str]) -> None:
 
 
 def main() -> None:
+    logging.basicConfig(format="%(message)s")
+    logging.getLogger("incastro.aiutante").setLevel(logging.INFO)       # turni, secondi e token di ogni lancio
     cosa, resto = sys.argv[1], sys.argv[2:]
     if cosa == "scatola":
         scatola(resto)
     elif cosa == "rovina":
-        rovina(Path(resto[0]), Path(resto[1]), *map(int, resto[2:]))
+        rovina(Path(resto[0]), Path(resto[1]), *resto[2:3])
     elif cosa == "controllo":
         controllo(Path(resto[0]))
     elif cosa == "chat":
