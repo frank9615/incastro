@@ -519,7 +519,8 @@ export function monta(radice, ctx) {
     penna.setAttribute('viewBox', `${-15 * lungo} -25 ${30 * lungo} 56`);
     penna.append(cifre);
     cambia(scheda,
-      h('div', { class: 'ritaglio' }, h('img', { src: ctx.pezzo(pezzo, 460), alt: `Il pezzo ${pezzo}`, draggable: 'false' })),
+      h('div', { class: 'ritaglio' }, h('img', { src: ctx.pezzo(pezzo, 460), alt: `Il pezzo ${pezzo}`, draggable: 'false',
+        onerror: (e) => { e.target.hidden = true; } })),
       h('div', { class: 'detto' }, h('h2', { 'aria-label': `Pezzo ${pezzo}` }, penna),
         h('p', {}, `Sul tavolo è ${dove(q)}.`),
         r && h('p', { class: 'minuto' }, h('b', {}, `${r.uno[0].toUpperCase()}${r.uno.slice(1)}. `), r.fare)),
@@ -626,11 +627,10 @@ export function monta(radice, ctx) {
       } }))];
     const rimedio = !voluti && unTavolo && [h('p', {}, 'Allora manca una foto che li unisca: scattane una a metà, '
       + 'con dentro i pezzi sul bordo di tutti e due.'),
-      h('div', { class: 'fila' }, bottone('Dal telefono', { icona: 'telefono', su: () => ctx.telefono() }),
-        bottone('Va bene così', { quieto: true, su: () => {
-          localStorage.setItem(ricordo, String(n));
-          disegnaGruppi();
-        } }))];
+      h('div', { class: 'fila' }, bottone('Va bene così', { su: () => {
+        localStorage.setItem(ricordo, String(n));
+        disegnaGruppi();
+      } }))];
     cambia(separati, h('h3', {}, `${conta(n)} gruppi di pezzi separati`), domanda, rimedio, righe,
       voluti && h('p', { class: 'minuto piano' }, 'Lascia ogni gruppo com’è nelle foto. I numeri vanno di seguito da uno all’altro.'));
   }

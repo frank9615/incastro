@@ -542,6 +542,11 @@
   cursor: pointer;
 }
 
+/* sotto c'è già il filo della sezione che segue */
+.s-foto .gruppi:last-child li:last-child button {
+  border-bottom: 0;
+}
+
 .s-foto .gruppi button:hover {
   color: var(--penna);
 }
