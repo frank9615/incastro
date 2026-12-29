@@ -3,6 +3,8 @@ name = "incastro"
 version = "0.1.0"
 description = "Fotografa i pezzi di un puzzle e ti dice dove vanno e in che ordine, con l'aiuto di Claude Code"
 requires-python = ">=3.12,<3.13"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "numpy>=2.1",
     "scipy>=1.14",

@@ -106,7 +106,8 @@ you piece by piece, on the computer or on your phone. Everything runs on your co
 photos, most of them of scanned real pieces: a whole real puzzle, from the box to the last piece, has not been tried yet.
 
 If you have Claude Code installed, it can read the box and look again at the doubtful pieces, with your own account. This is
-optional, and Incastro is not affiliated with Anthropic. The app, its code and these pages are in Italian only.
+optional, and Incastro is not affiliated with Anthropic. The app, its code and these pages are in Italian only. The code is
+released under the [MIT license](LICENSE).
 
 ## Per chi ci mette le mani
 
@@ -219,5 +220,5 @@ Claude e Claude Code sono marchi di Anthropic.
 
 ## Licenza
 
-Il codice è pubblico per essere letto e provato. Una licenza per riusarlo altrove non c'è ancora: se ti serve,
-[chiedi](https://github.com/frank9615/incastro/issues).
+[MIT](LICENSE): puoi usare, cambiare e ridistribuire il codice, anche per lavoro, lasciando la nota di copyright. Il lavoro di
+altri, qui sopra, resta sotto le sue licenze.
