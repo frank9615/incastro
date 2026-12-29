@@ -3,19 +3,19 @@
     python -m prove.prova_lati prova
 """
 import json
-import pickle
 import sys
 import time
 
 import numpy as np
 
 from incastro import forma
+from incastro.progetto import leggi_dati
 
 from .dati import CARTELLA, carica
 
 if __name__ == "__main__":
     nome = sys.argv[1]
-    r, F, m, vero = pickle.load(open(CARTELLA / "cache" / f"raccolta_{nome}.pkl", "rb"))
+    r, F, m, vero = leggi_dati(CARTELLA / "cache" / f"raccolta_{nome}.pkl")
     V = json.loads((CARTELLA / "tavoli" / nome / "verita.json").read_text())
     P = carica(V["set"])
     t = time.time()

@@ -3,11 +3,12 @@
     python -m prove.guarda_raccolta prova uscita.jpg
 """
 import json
-import pickle
 import sys
 
 import cv2
 import numpy as np
+
+from incastro.progetto import leggi_dati
 
 from .dati import CARTELLA, carica
 from .leggi_foto import cartella
@@ -15,7 +16,7 @@ from .prova_raccolta import abbina
 
 nome, uscita = sys.argv[1], sys.argv[2]
 cart = CARTELLA / "tavoli" / nome
-r, F, m, vero = pickle.load(open(CARTELLA / "cache" / f"raccolta_{nome}.pkl", "rb"))
+r, F, m, vero = leggi_dati(CARTELLA / "cache" / f"raccolta_{nome}.pkl")
 r.foto = cartella(cart)
 V = json.loads((cart / "verita.json").read_text())
 P = carica(V["set"])
