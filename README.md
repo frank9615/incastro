@@ -29,18 +29,16 @@ dice di quali pezzi è sicura e quali sono dubbi, e un posto lo lascia vuoto piu
 
 ![La soluzione: il puzzle ricomposto con le foto dei pezzi, e accanto quanti sono sicuri, quasi sicuri, dubbi, vuoti e avanzati](docs/immagini/soluzione.webp)
 
-<img src="docs/immagini/telefono.webp" align="right" width="250" alt="La guida sul telefono: il numero del pezzo, di quanto girarlo, dove sta sul tavolo e i tasti Messo, Non entra, Non lo trovo">
-
 **4. Il montaggio.** Un pezzo alla volta: dove prenderlo, di quanto girarlo, dove metterlo. Se non entra lo dici, e l'app
 ci ripensa. Se un pezzo si è spostato lo fotografi, e lei ti dice qual è. Chi preferisce la carta stampa la guida in PDF.
 
 **Col telefono.** Inquadri un codice sullo schermo e il telefono diventa la macchina fotografica, poi la guida da tenere
 accanto al tavolo. Non si installa niente: è una pagina che arriva dal tuo computer, in Wi-Fi.
 
+<p align="center"><img src="docs/immagini/telefono.webp" width="270" alt="La guida sul telefono: il numero del pezzo, di quanto girarlo, dove sta sul tavolo e i tasti Messo, Non entra, Non lo trovo"></p>
+
 **Senza un puzzle sottomano.** Dentro c'è un esempio da 1000 pezzi già fotografato: si preme un tasto e si vede tutto il
 giro.
-
-<br clear="right">
 
 ## L'aiuto di Claude, per chi lo vuole
 
