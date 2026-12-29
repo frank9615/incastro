@@ -101,12 +101,20 @@ powershell -ExecutionPolicy Bypass -File impacchetta\windows.ps1
 ```
 
 Fa tutto da zero in un ambiente suo: il programma con PyInstaller, un controllo del programma appena fatto (processi
-figli, foto, PDF, pagine) e lo zip con l'installatore, in `dist/`. Chi lo riceve estrae lo zip e apre «Installa
-Incastro»: il programma va in `%LOCALAPPDATA%\Programs\Incastro`, senza diritti di amministratore, e si toglie da «App
-installate», dove chiede se cancellare anche i puzzle.
+figli, foto, PDF, pagine, ricerca dei pezzi) e lo zip con l'installatore, in `dist/`. Ci vogliono da uno a tre minuti e
+circa 900 MB, che poi si possono cancellare.
 
-Quando si collega il telefono, Windows chiede se Incastro può usare la rete: va premuto «Consenti». Chi preme
-«Annulla» non viene più interrogato, e l'app gli dice dove rimediare. Il programma non tocca mai le regole da solo.
+Chi lo riceve estrae lo zip e apre «Installa Incastro»: il programma va in `%LOCALAPPDATA%\Programs\Incastro`, senza
+diritti di amministratore, e si toglie da «App installate», dove chiede se cancellare anche i puzzle. Su questo computer
+basta, senza domande:
+
+```
+powershell -ExecutionPolicy Bypass -File dist\Incastro-0.1.0-windows\installa.ps1 -Zitto
+```
+
+Quando si collega il telefono, Windows chiede se Incastro può usare la rete: va premuto «Consenti». Chi chiude la domanda
+senza permetterlo non viene più interrogato, e l'app gli dice dove rimediare. Il programma non tocca mai le regole da
+solo.
 
 **Mac**
 
