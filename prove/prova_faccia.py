@@ -21,7 +21,7 @@ from .prova_pezzi import sagome_vere
 def con_segno(c, vero):
     """Distanza con segno (positiva = fuori) dei punti di c dal contorno vero."""
     A = cKDTree(vero)
-    d, i = A.query(c)
+    i = A.query(c)[1]
     t = np.roll(vero, -3, 0) - np.roll(vero, 3, 0)
     n = np.stack([t[:, 1], -t[:, 0]], 1) / np.maximum(np.hypot(*t.T), 1e-9)[:, None]
     return ((c - vero[i]) * n[i]).sum(1)
@@ -42,7 +42,7 @@ if __name__ == "__main__":
         q = 1000 / px / casella
         righe, lati = {}, []
 
-        def sporge(x):
+        def sporge(x, cv=cv, veri=veri, sotto=sotto):
             p = int(np.argmin(np.hypot(*(cv - x.centro).T)))
             return p, sotto[p].mean(0) - veri[p].mean(0)
 

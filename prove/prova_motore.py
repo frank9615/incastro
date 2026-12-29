@@ -2,10 +2,12 @@
 
     python -m prove.prova_motore <tavolo> <cartella dati>
 """
+import json
 import sys
 import time
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from incastro.motore import Motore
@@ -29,8 +31,6 @@ def main():
     inizio = time.time()
     motore = Motore(archivio, evento)
     p = archivio.nuovo(nome)
-    import json
-    import cv2
     tavolo = CARTELLA / "tavoli" / nome
     insieme = json.loads((tavolo / "verita.json").read_text())["set"]
     im, angoli, _ = figura(insieme)

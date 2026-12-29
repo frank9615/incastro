@@ -337,7 +337,7 @@ def main():
         im = scatta(P, xy, ang, sfondo, q, Hz, luce, r, foto)
         pil = Image.fromarray(im[..., ::-1])
         exif = pil.getexif()
-        exif.get_ifd(0x8769)[0xA405] = int(round(a.focale))
+        exif.get_ifd(0x8769)[0xA405] = round(a.focale)
         pil.save(uscita / f"foto_{k + 1:02d}.jpg", quality=93, exif=exif)
 
     with ThreadPoolExecutor(3) as ex:

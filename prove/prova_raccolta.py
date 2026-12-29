@@ -3,13 +3,13 @@
     python -m prove.prova_raccolta prova [--salva]
 """
 import json
-import pickle
 import sys
 import time
 
 import numpy as np
 
 from incastro import forma, raccolta
+from incastro.progetto import scrivi_dati
 
 from .dati import CARTELLA, carica
 from .leggi_foto import cartella
@@ -71,4 +71,4 @@ if __name__ == "__main__":
     ok = [f is not None and any((np.roll(f.tipi, k) == t).all() for k in range(4)) for f, t in zip(F, tv, strict=True)]
     print(f"forma letta giusta: {sum(ok)}/{len(ok)}")
     if "--salva" in sys.argv:
-        pickle.dump((r, F, m, vero), open(CARTELLA / "cache" / f"raccolta_{nome}.pkl", "wb"))
+        scrivi_dati(CARTELLA / "cache" / f"raccolta_{nome}.pkl", (r, F, m, vero))
