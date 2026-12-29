@@ -100,7 +100,7 @@ export function avanzamento(quota = 0) {
 
 // --- parole --------------------------------------------------------------------------------------
 
-const _numeri = new Intl.NumberFormat('it-IT');
+const _numeri = new Intl.NumberFormat('it-IT', { useGrouping: 'always' });
 /** 1008 -> "1.008". I numeri dei pezzi invece si scrivono senza punto. */
 export const conta = (n) => _numeri.format(n ?? 0);
 /** plurale(1, 'pezzo', 'pezzi') -> "1 pezzo" */
