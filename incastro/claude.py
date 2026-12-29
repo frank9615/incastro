@@ -66,7 +66,8 @@ def _posti() -> Iterable[Path]:
     else:
         yield from (Path(p) for p in ("/opt/homebrew/bin/claude", "/usr/local/bin/claude"))
         yield casa / ".claude/local/claude"
-        yield from casa.glob("Library/Application Support/Claude/claude-code/*/claude")
+        app = casa / "Library/Application Support/Claude/claude-code"
+        yield from (*app.glob("*/claude"), *app.glob("*/*/claude.app/Contents/MacOS/claude"))
     for editor in (".vscode", ".vscode-insiders", ".cursor", ".windsurf"):
         yield from (casa / editor / "extensions").glob(
             f"anthropic.claude-code-*/resources/native-binary/{eseguibile}")

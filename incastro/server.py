@@ -801,7 +801,7 @@ def _file(r: Request, file: Path, durata: str = DA_RIVEDERE) -> Response:
             if _stringe(r, s.st_size):
                 return Response(_stretto(file, s.st_mtime_ns), headers=h | {"Content-Encoding": "gzip"}, media_type=TIPI[file.suffix])
         return Response(_leggi(file), headers=h, media_type=TIPI.get(file.suffix, "application/octet-stream"))
-    except (FileNotFoundError, PermissionError, NotADirectoryError):        # PermissionError: su Windows è una cartella
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError):     # l'ultimo: una cartella, su Windows
         raise Errore(404, "Questo file non c'è.") from None
 
 
