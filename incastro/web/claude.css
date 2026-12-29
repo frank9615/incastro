@@ -126,7 +126,7 @@
   white-space: pre-line;
 }
 
-.pannello-claude .tu .detto {
+.pannello-claude .da-tu .detto {
   position: relative;
   justify-self: end;
   max-width: 88%;
@@ -137,7 +137,7 @@
 }
 
 /* la linguetta, come fra una fase e l'altra */
-.pannello-claude .tu .detto::after {
+.pannello-claude .da-tu .detto::after {
   content: "";
   position: absolute;
   right: -7px;
@@ -148,7 +148,7 @@
   background: inherit;
 }
 
-.pannello-claude .app .detto {
+.pannello-claude .da-app .detto {
   padding: 9px 13px;
   border: 1px solid var(--filo);
   border-radius: var(--giusto);

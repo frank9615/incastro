@@ -74,6 +74,7 @@ export function monta(radice, ctx) {
   const ritratto = new Ritratto({ lato: 0.46 });
   const cifra = h('strong', { class: 'cifra' }), verso = h('p', { class: 'verso' }), segni = h('div', { class: 'segni' });
   const chi = h('div', { class: 'chi', 'aria-live': 'polite' }, cifra, verso, segni);
+  const corre = h('i', { class: 'corre' }), staFacendo = h('p', { class: 'detto', 'aria-live': 'off' });
   const messo = h('button', { type: 'button', class: 'bottone forte messo', onclick: () => fatto() }, icona('fatto'), h('span', {}, 'Messo'), h('small', {}, 'Invio'));
   const nonEntra_ = bottone('Non entra', { icona: 'vietato', title: 'Non è il suo posto: rifaccio i conti e ti dico chi va lì', su: () => nonEntra() });
   const salta_ = bottone('Non lo trovo', { icona: 'salta', title: 'Lo lasciamo per dopo', su: () => salta() });
@@ -238,6 +239,7 @@ export function monta(radice, ctx) {
     daCapo();
     pensa = { n };
     scelta = { casella };
+    aChePunto(null);
     dipingi();
     try {
       while (coda.length) await new Promise((r) => setTimeout(r, 40));
@@ -257,6 +259,13 @@ export function monta(radice, ctx) {
       pensa = null;
       if (!smontata) dipingi();
     }
+  }
+
+  /** Mentre si rifanno i conti: un filo che corre, poi quanto manca davvero appena il server lo dice. */
+  function aChePunto(lavoro) {
+    corre.classList.toggle('vero', !!lavoro?.quota);
+    corre.style.setProperty('--quota', lavoro?.quota || 0);
+    scrivi(staFacendo, lavoro?.testo ? `${lavoro.testo}…` : '');
   }
 
   async function ordina(modo) {
@@ -362,7 +371,7 @@ export function monta(radice, ctx) {
   const comoda = () => Math.max(CASELLA_COMODA, piccola(P.quadro) / 9);
 
   /** Il contorno giallo: spesso, ma non tanto da coprire un pezzo che sullo schermo è largo `lato` punti. */
-  const spesso = (lato) => Math.max(3, Math.min(8, lato / 9));
+  const spesso = (lato) => Math.max(3, Math.min(7, lato / 10.5));
 
   function aspettoTavolo(f) {
     if (f.id === a?.n && a.foto == null) return { bordo: GIALLO, spessore: spesso(vicino.tavolo && !accanto.numeri.size ? piccola(T.quadro) / 6.2 : 0), testo: '', sopra: true };
@@ -566,7 +575,7 @@ export function monta(radice, ctx) {
       const n = guardo && montato.caselle[c.prossima].n;
       cambia(segni, tono && h('span', { class: `stato ${tono[0]}` }, tono[1]), a.foto != null && a.n && a.casella != null && !a.messo && h('p', { class: 'detto' }, 'Il verso è rispetto alla foto.'), detto && !pensa && h('p', { class: 'detto' }, detto.testo,
         detto.numeri?.slice(0, 10).map((k) => [numeroPezzo(k, (x) => guarda({ n: x })), ' ']), detto.numeri?.length > 10 && `e altri ${detto.numeri.length - 10}`),
-        pensa && h('i', { class: 'corre' }),
+        pensa && [corre, staFacendo],
         guardo && h('button', { type: 'button', class: 'rimando', onclick: () => guarda({ casella: c.prossima }) }, `Torna al ${n}, che viene prima`));
     }
 
@@ -723,7 +732,10 @@ export function monta(radice, ctx) {
   misura.observe(P.quadro);
   const cade = zonaDiRilascio(radice, { su: ([file]) => file && !officina.hidden && apriMano(file), sopra: (si) => T.e.classList.toggle('riceve', si && !officina.hidden) });
 
-  ctx.su('lavoro', (e) => mostraManca.lavoro && !manca.hidden && mostraManca.lavoro(e.lavoro));
+  ctx.su('lavoro', (e) => {
+    if (mostraManca.lavoro && !manca.hidden) mostraManca.lavoro(e.lavoro);
+    if (pensa && e.lavoro) aChePunto(e.lavoro);
+  });
   ctx.su('evidenzia', (e) => {
     if (!montato || officina.hidden || finale) return;
     const validi = e.pezzi.filter((n) => tavolo.pezzi[n - 1]);

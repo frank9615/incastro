@@ -376,7 +376,7 @@ export function monta(radice, ctx) {
           h('p', { class: 'minuto piano' }, g.id === 'dubbi' && !quanti.dubbi ? 'Nessun pezzo da ricontrollare.' : g.testo),
           g.id === 'dubbi' && quanti.dubbi > 0 && claudeSuiDubbi(controlla, c, sa)))),
       () => h('div', { class: 'fila altre' },
-        h('a', { class: 'bottone quieto', href: `${ctx.base}/mappa.pdf` }, icona('stampa'), 'Stampa la guida'),
+        h('a', { class: 'bottone quieto', href: `${ctx.base}/mappa.pdf`, onclick: preparaGuida }, icona('stampa'), 'Stampa la guida'),
         bottone('Risolvi di nuovo', { icona: 'riprova', quieto: true, su: diNuovo })),
       () => h('footer', {}, bottone(m.fatti ? 'Continua a montare' : 'Comincia a montare', { icona: 'indica', forte: true, grande: true, su: () => ctx.vai('montaggio') }),
         m.fatti ? h('p', { class: 'minuto piano' }, `${conta(m.fatti)} di ${conta(m.totale)} già al loro posto.`) : null));
@@ -387,6 +387,18 @@ export function monta(radice, ctx) {
     if (controlla) return h('p', { class: 'claude-lavora' }, icona('claude'), vivo, bottone('Ferma', { quieto: true, su: () => ctx.post('claude/ferma') }));
     if (!claudePronto()) return h('p', { class: 'minuto piano' }, 'Con Claude collegato li controlla lui. ', h('button', { type: 'button', class: 'rimando', onclick: () => ctx.chiedi() }, 'Come si collega'));
     return bottone('Falli controllare a Claude', { icona: 'claude', disabled: c.stato !== 'fermo', su: () => ctx.post('claude', { compito: 'controllo' }) });
+  }
+
+  /** Il server ci mette qualche secondo a disegnarla e il browser intanto tace: lo dice il bottone, che non ne chiede due. */
+  function preparaGuida(e) {
+    const a = e.currentTarget;
+    if (a.getAttribute('aria-busy')) return e.preventDefault();
+    a.setAttribute('aria-busy', 'true');
+    a.lastChild.textContent = 'Preparo la guida…';
+    setTimeout(() => {
+      a.removeAttribute('aria-busy');
+      a.lastChild.textContent = 'Stampa la guida';
+    }, 8000);
   }
 
   async function diNuovo() {
