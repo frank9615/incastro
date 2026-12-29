@@ -249,28 +249,23 @@ def risolvi(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, c
     `griglia`: "misurata" sulla figura, e se i pezzi montati dicono altro hanno ragione loro; "imposta" da chi usa
     l'app, e resta solo da trovare dove comincia; "ferma" quando dei pezzi sono già stati messi sul tavolo.
     """
-    dire, inizio = avanza or (lambda testo, quota: None), time.monotonic()
+    dire = avanza or (lambda testo, quota: None)
+    if fissi or vietati:
+        griglia = "ferma"
+    fisse = (colonne, righe) if griglia == "imposta" else None
     dire("Confronto i pezzi con la figura", 0.0)
     angoli, righe, colonne, s, W = _primo_giro(ind, immagine, np.asarray(angoli, float), righe, colonne, fissi, vietati,
-                                               dire, dichiarati, "ferma" if fissi or vietati else griglia)
-    # secondo giro: figura rimessa in griglia sui pezzi già a posto, colori imparati da loro
-    dire("Correggo la figura", 0.6)
-    FL = cf.in_lab(cf.raddrizza(immagine, angoli, righe, colonne).bgr)
-    nuovi = rf.riallinea(cf.cambia_pezzi(ind.T, W), ind.M, FL, angoli, righe, colonne, s.pezzo, s.giro)
-    if nuovi is not None:
-        angoli = nuovi
-        FL = cf.in_lab(cf.raddrizza(immagine, angoli, righe, colonne).bgr)
-    W = _colori_figura(ind, FL, s, righe, colonne)
-    U, _ = cf.energia_figura(cf.cambia_pezzi(ind.T, W), ind.M, FL, righe, colonne)
-    _impara_lati(ind, U, colonne)
-    dire("Ripasso tutte le caselle", 0.8)
-    sol = so.Solutore(righe, colonne, ind.tipi, ind.S, U, fissi, vietati,
-                      lambda q, t: dire("Rifaccio le zone incerte", 0.88 + 0.11 * q) if t == "zone incerte" else None)
-    a = sol.ripassa(s)
-    b = sol.ripassa(sol.cresci(sol.partenze()))     # ripartire da capo a volte trova di meglio
-    # tre secondi su dieci del resto, e mai più di un minuto ogni mille pezzi
-    s = sol.rifinisci(min(a, b, key=lambda x: x.costo),
-                      tempo=min(0.3 * (time.monotonic() - inizio), 0.06 * len(ind.forme)))
+                                               dire, dichiarati, griglia)
+    for prova in range(3):
+        angoli, sol, s, U = _secondo_giro(ind, immagine, angoli, righe, colonne, fissi, vietati, dire, s, W)
+        dove = intera = (0, colonne - 1, 0, righe - 1)
+        if griglia != "ferma":      # ora che i pezzi ci sono tutti, il bordo sta dove dicono loro
+            dove = _bordi(ind, sol, s, dichiarati, fisse, 0)
+        torna = dove == intera
+        if torna or prova == 2:
+            break
+        angoli, s = rf.sposta(angoli, righe, colonne, *dove), _ritaglia(s, colonne, *dove)
+        colonne, righe = dove[1] - dove[0] + 1, dove[3] - dove[2] + 1
     dire("Fatto", 1.0)
     return descrivi(sol, s, angoli, ind.pesi), U
 
@@ -295,7 +290,7 @@ def _primo_giro(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: in
         s = sol.ripassa(sol.cresci(sol.partenze()), giri=6)
         if not k:
             return angoli, righe, colonne, s, W
-        x0, x1, y0, y1 = _bordi(ind, s, R, C, dichiarati, (colonne, righe) if griglia == "imposta" else None)
+        x0, x1, y0, y1 = _bordi(ind, sol, s, dichiarati, (colonne, righe) if griglia == "imposta" else None)
         angoli = rf.sposta(larghi, R, C, x0, x1, y0, y1)
         righe, colonne = y1 - y0 + 1, x1 - x0 + 1
         if min(x0, y0) >= 0 and x1 < C and y1 < R:
@@ -303,13 +298,38 @@ def _primo_giro(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: in
     return angoli, righe, colonne, _ritaglia(s, C, x0, x1, y0, y1), W
 
 
-def _bordi(ind: Indizi, s: so.Soluzione, righe: int, colonne: int, dichiarati: int | None,
-           fisse: tuple[int, int] | None) -> tuple[int, int, int, int]:
-    """Dove cominciano e dove finiscono colonne e righe, secondo i pezzi montati su una griglia più larga."""
+def _secondo_giro(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, colonne: int, fissi: Fissi | None,
+                  vietati: Vietati | None, dire: Avanza, s: so.Soluzione, W: np.ndarray) -> tuple:
+    """Figura rimessa in griglia sui pezzi già a posto, colori imparati da loro, e si ripassa tutto."""
+    inizio = time.monotonic()
+    dire("Correggo la figura", 0.6)
+    FL = cf.in_lab(cf.raddrizza(immagine, angoli, righe, colonne).bgr)
+    nuovi = rf.riallinea(cf.cambia_pezzi(ind.T, W), ind.M, FL, angoli, righe, colonne, s.pezzo, s.giro)
+    if nuovi is not None:
+        angoli = nuovi
+        FL = cf.in_lab(cf.raddrizza(immagine, angoli, righe, colonne).bgr)
+    U, _ = cf.energia_figura(cf.cambia_pezzi(ind.T, _colori_figura(ind, FL, s, righe, colonne)), ind.M, FL, righe, colonne)
+    _impara_lati(ind, U, colonne)
+    dire("Ripasso tutte le caselle", 0.8)
+    sol = so.Solutore(righe, colonne, ind.tipi, ind.S, U, fissi, vietati,
+                      lambda q, t: dire("Rifaccio le zone incerte", 0.88 + 0.11 * q) if t == "zone incerte" else None)
+    a = sol.ripassa(s)
+    b = sol.ripassa(sol.cresci(sol.partenze()))     # ripartire da capo a volte trova di meglio
+    s = sol.rifinisci(min(a, b, key=lambda x: x.costo),
+                      tempo=min(0.5 * (time.monotonic() - inizio), 0.06 * len(ind.forme)))
+    return angoli, sol, s, U
+
+
+def _bordi(ind: Indizi, sol: so.Solutore, s: so.Soluzione, dichiarati: int | None, fisse: tuple[int, int] | None,
+           attorno: int = ATTORNO) -> tuple[int, int, int, int]:
+    """Dove cominciano e dove finiscono colonne e righe, secondo i pezzi montati su una griglia più larga di
+    `attorno` file da ogni parte."""
     piene = np.nonzero(s.pezzo >= 0)[0]
     lati = np.take_along_axis(ind.tipi[s.pezzo[piene]], (np.arange(4) + s.giro[piene][:, None]) % 4, 1)
-    previsti = np.array([ATTORNO, colonne - 1 - ATTORNO, ATTORNO, righe - 1 - ATTORNO], float)
-    return rf.confini(np.stack([piene % colonne, piene // colonne], 1), lati, previsti, len(ind.forme), dichiarati, fisse)
+    previsti = np.array([attorno, sol.C - 1 - attorno, attorno, sol.R - 1 - attorno], float)
+    posti = np.stack([piene % sol.C, piene // sol.C], 1)
+    certi = sol.margini(s).dolce[piene] > SOGLIE[0]     # dove non si è capito niente i lati dritti sono a caso
+    return rf.confini(posti[certi], lati[certi], previsti, len(ind.forme), dichiarati, fisse, posti)
 
 
 def _ritaglia(s: so.Soluzione, colonne: int, x0: int, x1: int, y0: int, y1: int) -> so.Soluzione:
@@ -350,8 +370,8 @@ def rifai(ind: Indizi, U: np.ndarray, m: Montato, fissi: Fissi | None = None, vi
 
 def descrivi(sol: so.Solutore, s: so.Soluzione, angoli: np.ndarray, pesi: so.Pesi | None = None) -> Montato:
     """Quanto fidarsi di ogni pezzo messo."""
-    m = sol.margini(s)
-    margine = m.dolce
+    margine = sol.margini(s).dolce
+    margine = np.minimum(margine, sol.in_blocco(s, margine))
     figura, incastro = np.zeros(sol.N), np.zeros(sol.N)
     for c in np.nonzero(s.pezzo >= 0)[0]:
         p, g = s.pezzo[c], s.giro[c]

@@ -417,7 +417,9 @@ class Motore:
         if prima not in (None, [m.righe, m.colonne]) and (m.righe, m.colonne) != (a.righe, a.colonne):
             with puzzle as d:
                 azzera(d)
-        self._pubblica(puzzle, c, m, U, immagine, fig["file"], a.convince, dire)
+        # con la figura di un altro puzzle i pezzi trovano posto lo stesso, ma quasi nessuno è sicuro
+        riconosciuta = a.convince and (m.sicurezza == soluzione.SICURO).sum() > 0.1 * (m.pezzo >= 0).sum()
+        self._pubblica(puzzle, c, m, U, immagine, fig["file"], bool(riconosciuta), dire)
 
     def _pubblica(self, puzzle: Puzzle, c: Caldo, m: Montato, U: np.ndarray, immagine: np.ndarray, figura: str,
                   sicura: bool, dire: Callable[[str, float], None]) -> Montato:
