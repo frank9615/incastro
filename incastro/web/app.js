@@ -224,7 +224,7 @@ function apriClaude(si, muto = false) {
   if (si && !pannello && puzzle) {
     const radice = h('aside', { class: 'pannello-claude', 'aria-label': 'Claude' });
     lato.append(radice);
-    const suo = contesto(puzzle.id);
+    const suo = Object.assign(contesto(puzzle.id), { chiudiPannello: () => apriClaude(false, true) });
     const m = claude.monta(radice, suo);
     pannello = { ...m, aggiorna: (p) => m.aggiorna?.(p), togli: () => { m.smonta?.(); suo.chiudi(); radice.remove(); } };
     m.aggiorna?.(puzzle);

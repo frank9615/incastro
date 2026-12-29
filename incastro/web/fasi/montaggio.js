@@ -1,7 +1,7 @@
 // Il montaggio, un pezzo alla volta: qual è, dove sta sul tavolo, dove va, come va girato. Si usa per ore,
 // guardando ora lo schermo ora il tavolo: le quattro risposte si devono leggere da un metro.
 
-import { avanzamento, avviso, bottone, cambia, conta, guaio, h, icona, plurale, posto, scrivi } from '../nucleo.js';
+import { avanzamento, avviso, bottone, cambia, conta, guaio, h, icona, numeroPezzo, posto, scrivi } from '../nucleo.js';
 import { zona as zonaDiRilascio } from '../file.js';
 import { Mappa } from '../mappa.js';
 import { Finale, Orologio } from './finale.js';
@@ -92,12 +92,13 @@ export function monta(radice, ctx) {
   });
   const prima_ = bottone('Il pezzo prima', { solo: true, icona: 'sinistra', su: () => scorri(-1) });
   const dopo_ = bottone('Il pezzo dopo', { solo: true, icona: 'destra', su: () => scorri(1) });
+  const piano = h('span', { class: 'piano' }, 'Poi');
   const cerca = h('input', { class: 'riga cifre', inputmode: 'numeric', autocomplete: 'off', maxlength: '5', placeholder: 'numero', 'aria-label': 'Numero del pezzo che hai in mano' });
   // un bottone solo per tutta la faccenda della foto: la chiede, la cambia, ci torna
   const conFoto = h('button', { type: 'button', class: 'bottone', title: 'Fotografa uno o più pezzi e ti dico quali sono',
     onclick: () => !mano ? apriMano() : mano.stato !== 'pronto' ? mano.torna() : fotoInVista() ? mano.scegli() : guarda({ foto: mano.dopo(c.messi) ?? 0 }) });
   const striscia = h('footer', { class: 'poi' },
-    h('div', { class: 'fila' }, prima_, h('span', { class: 'piano' }, 'Poi'), poi, dopo_),
+    h('div', { class: 'fila' }, prima_, piano, poi, dopo_),
     h('form', { class: 'fila inmano', onsubmit: (e) => { e.preventDefault(); trova(); } }, h('label', {}, h('span', {}, 'Hai un pezzo in mano?'), cerca), conFoto));
 
   const officina = h('div', { class: 'officina' }, h('div', { class: 'viste scuro' }, T.e, P.e), progresso, banda, striscia);
@@ -179,6 +180,7 @@ export function monta(radice, ctx) {
   function daCapo() {
     scelta = detto = null;
     accanto = { caselle: new Set(), numeri: new Set() };
+    if (document.activeElement !== cerca) cerca.value = '';
   }
 
   function fatto() {
@@ -355,8 +357,15 @@ export function monta(radice, ctx) {
 
   // --- mappe -------------------------------------------------------------------------------------
 
+  const piccola = (quadro) => Math.min(quadro.clientWidth, quadro.clientHeight);
+  /** Quanti punti è larga, da vicino, una casella: di più su uno schermo grande, che si guarda dal tavolo. */
+  const comoda = () => Math.max(CASELLA_COMODA, piccola(P.quadro) / 9);
+
+  /** Il contorno giallo: spesso, ma non tanto da coprire un pezzo che sullo schermo è largo `lato` punti. */
+  const spesso = (lato) => Math.max(3, Math.min(8, lato / 9));
+
   function aspettoTavolo(f) {
-    if (f.id === a?.n && a.foto == null) return { bordo: GIALLO, spessore: 6, testo: '', sopra: true };
+    if (f.id === a?.n && a.foto == null) return { bordo: GIALLO, spessore: spesso(vicino.tavolo && !accanto.numeri.size ? piccola(T.quadro) / 6.2 : 0), testo: '', sopra: true };
     if (f.id === sotto.tavolo) return { bordo: '#fff', spessore: 2.5, testo: f.testo, sopra: true };
     if (accanto.numeri.has(f.id)) return { bordo: '#fff', spessore: 2.5, testo: f.testo, sopra: true };
     // chi è già nel puzzle dal tavolo è sparito
@@ -366,7 +375,7 @@ export function monta(radice, ctx) {
   function aspettoPuzzle(f) {
     const q = montato.caselle[f.id], luce = lampi.get(f.id), riempi = luce ? `rgb(255 255 255 / ${luce.toFixed(2)})` : null;
     if (gruppo) return gruppo.aspetto(f.id, q);
-    if (f.id === a?.casella) return { bordo: GIALLO, spessore: 6, riempi, testo: '', sopra: true };
+    if (f.id === a?.casella) return { bordo: GIALLO, spessore: spesso(vicino.puzzle ? comoda() : 0), riempi, testo: '', sopra: true };
     if (f.id === sotto.puzzle) return { bordo: '#fff', spessore: 2.5, testo: q.n ? String(q.n) : '', sopra: true };
     if (accanto.caselle.has(f.id)) return { bordo: '#fff', spessore: 3, riempi, testo: q.n ? String(q.n) : '', sopra: true };
     if (c?.messi.has(f.id)) return { bordo: 'rgb(16 22 25 / 0.3)', spessore: 1, riempi, testo: '' };
@@ -399,10 +408,10 @@ export function monta(radice, ctx) {
     // una finestra di caselle comode da guardare, sempre dentro al puzzle; finché quella di adesso non è vicina
     // al bordo della finestra la vista sta ferma: meno cose che si muovono
     const { righe: R, colonne: C } = montato, { clientWidth: l, clientHeight: hh } = P.quadro;
-    const w = Math.min(C, Math.max(5, Math.floor(l / CASELLA_COMODA))), alta = Math.min(R, Math.max(5, Math.floor(hh / CASELLA_COMODA)));
-    const r = Math.floor(a.casella / C), k = a.casella % C, comoda = (v, da, n, tutte) => (v - da >= 2 || da === 0) && (da + n - 1 - v >= 2 || da + n === tutte);
+    const lato = comoda(), w = Math.min(C, Math.max(5, Math.floor(l / lato))), alta = Math.min(R, Math.max(5, Math.floor(hh / lato)));
+    const r = Math.floor(a.casella / C), k = a.casella % C, dentro = (v, da, n, tutte) => (v - da >= 2 || da === 0) && (da + n - 1 - v >= 2 || da + n === tutte);
     if (perno?.w === w && perno.alta === alta && r >= perno.r && r < perno.r + alta && k >= perno.k && k < perno.k + w
-      && comoda(r, perno.r, alta, R) && comoda(k, perno.k, w, C)) return;
+      && dentro(r, perno.r, alta, R) && dentro(k, perno.k, w, C)) return;
     const inizio = (v, n, tutte) => Math.max(0, Math.min(tutte - n, v - (n >> 1)));
     perno = { w, alta, r: inizio(r, alta, R), k: inizio(k, w, C) };
     mappaP.inquadra({ ids: [perno.r * C + perno.k, (perno.r + alta - 1) * C + perno.k + w - 1], margine: 0.12 });
@@ -479,8 +488,8 @@ export function monta(radice, ctx) {
     }
     if (finale) {
       finale.togli();
-      finale = null;
-      perno = null;
+      finale = perno = null;
+      visto = '';
       mappaP.opacita('figura', 0.32);
     }
     if (a) {
@@ -520,7 +529,7 @@ export function monta(radice, ctx) {
     T.attrezzi.hidden = T.mini.hidden = foto;
     tornaAlTavolo.hidden = !foto;
     const etichetta = !mano || !foto && mano.stato !== 'pronto' ? 'Che pezzo è?' : mano.stato !== 'pronto' ? 'Lascia stare' : foto ? 'Un’altra foto' : 'Torna alla foto';
-    if (conFoto.textContent !== etichetta) cambia(conFoto, icona('fotocamera'), etichetta);
+    if (conFoto.textContent !== etichetta) cambia(conFoto, icona(etichetta === 'Lascia stare' ? 'chiudi' : 'fotocamera'), etichetta);
     miniT.segna(q ? q.c : null);
     scrivi(P.verbo, dove ? (a.messo ? 'È in' : a.vuota ? 'Il posto vuoto' : 'Mettilo in') : 'Nel puzzle');
     scrivi(P.parole, dove || (a.n ? 'non ha un posto' : 'non so dove va'));
@@ -551,11 +560,12 @@ export function monta(radice, ctx) {
       : !a.n ? ['forse', 'Il pezzo che va qui non è nelle foto'] : a.casella == null ? ['forse', 'È avanzato: non gli trovo un posto']
         : a.messo ? ['bene', 'Già messo'] : a.forse ? ['forse', `Forse è il ${a.n}: guarda bene il disegno`]
           : a.s === 1 ? ['forse', 'Non sono sicuro: provalo'] : null;
-    const nuovi = `${tono}|${detto?.testo}|${guardo && c.prossima}|${!!pensa}|${a.foto != null && !!a.n}`;
+    const nuovi = `${tono}|${detto?.testo}${detto?.numeri || ''}|${guardo && c.prossima}|${!!pensa}|${a.foto != null && !!a.n}`;
     if (nuovi !== vistoSegni) {
       vistoSegni = nuovi;
       const n = guardo && montato.caselle[c.prossima].n;
-      cambia(segni, tono && h('span', { class: `stato ${tono[0]}` }, tono[1]), a.foto != null && a.n && a.casella != null && !a.messo && h('p', { class: 'detto' }, 'Il verso è rispetto alla foto.'), detto && !pensa && h('p', { class: 'detto' }, detto.testo),
+      cambia(segni, tono && h('span', { class: `stato ${tono[0]}` }, tono[1]), a.foto != null && a.n && a.casella != null && !a.messo && h('p', { class: 'detto' }, 'Il verso è rispetto alla foto.'), detto && !pensa && h('p', { class: 'detto' }, detto.testo,
+        detto.numeri?.slice(0, 10).map((k) => [numeroPezzo(k, (x) => guarda({ n: x })), ' ']), detto.numeri?.length > 10 && `e altri ${detto.numeri.length - 10}`),
         pensa && h('i', { class: 'corre' }),
         guardo && h('button', { type: 'button', class: 'rimando', onclick: () => guarda({ casella: c.prossima }) }, `Torna al ${n}, che viene prima`));
     }
@@ -588,6 +598,7 @@ export function monta(radice, ctx) {
       scrivi(e.n, q.n);
       e.title = `Guarda il ${q.n}: ${posto(k, montato.colonne)}`;
     });
+    piano.style.visibility = dopo.length ? '' : 'hidden';
     dopo_.disabled = !!pensa || (a.foto == null && !dopo.length);
     prima_.disabled = !!pensa || (a.foto == null && i === 0 && !c.messi.size);
   }
@@ -721,7 +732,7 @@ export function monta(radice, ctx) {
     const caselle = validi.map((n) => casellaDi.get(n)).filter((k) => k != null);
     daCapo();
     accanto = { caselle: new Set(caselle), numeri: new Set(validi) };
-    detto = { testo: `In bianco ti mostro ${plurale(validi.length, 'pezzo', 'pezzi')}.` };
+    detto = { testo: 'In bianco ti mostro ', numeri: validi };
     dipingi();
     mappaT.inquadra({ ids: validi, margine: 1 });
     if (caselle.length) mappaP.inquadra({ ids: caselle, margine: 1.5 });

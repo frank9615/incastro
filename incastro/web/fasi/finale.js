@@ -42,15 +42,15 @@ export class Finale {
     const { ms = 0, inizio, visti = 0 } = orologio.leggi(), totale = puzzle.montaggio.totale;
     const mezzanotte = (t) => new Date(t).setHours(0, 0, 0, 0);
     const giorni = Math.round((mezzanotte(Date.now()) - mezzanotte(inizio || Date.now())) / GIORNO) + 1;
-    const righe = [plurale(totale, 'pezzo', 'pezzi')];
+    const righe = [['', plurale(totale, 'pezzo', 'pezzi')]];
     // il tempo si dice solo se qui se n'è visto passare quasi tutto il puzzle
-    if (visti > totale * 0.8 && ms > 60e3) righe.push(durata(ms));
-    if (giorni > 1) righe.push(`${conta(giorni)} giorni`);
+    if (visti > totale * 0.8 && ms > 60e3) righe.push(['', durata(ms)]);
+    if (giorni > 1) righe.push(['in ', `${conta(giorni)} giorni`]);
     this.e = h('div', { class: 'finale', role: 'status' },
       h('h1', {}, vuote ? 'Ci siamo.' : 'Finito.'),
-      h('ul', {}, righe.map((t) => {
+      h('ul', {}, righe.map(([prima, t]) => {
         const [, cifra, resto] = t.match(/^([\d.]+)\s(.*)$/) || [null, '', t];
-        return h('li', {}, cifra && h('strong', { class: 'cifre' }, cifra), ` ${resto}`);
+        return h('li', {}, prima, cifra && h('strong', { class: 'cifre' }, cifra), cifra ? ` ${resto}` : resto);
       })),
       vuote ? h('p', {}, vuote === 1 ? 'Resta un posto vuoto: il suo pezzo non era nelle foto.' : `Restano ${vuote} posti vuoti: i loro pezzi non erano nelle foto.`) : null,
       h('div', { class: 'fila' }, h('a', { class: 'bottone', href: '#/' }, 'Tutti i puzzle'), bottone('Annulla l’ultimo', { icona: 'torna', su: annulla })));
