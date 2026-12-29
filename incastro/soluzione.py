@@ -22,7 +22,6 @@ from .raccolta import Pezzo, Raccolta, ritaglio
 
 PX = 64                     # pixel per casella dei ritagli su cui si ragiona
 VUOTA, DUBBIO, PROBABILE, SICURO = 0, 1, 2, 3
-STONA = 28.0                # costo di figura e incastri oltre il quale un pezzo è sospetto comunque
 Avanza = Callable[[str, float], None]
 # quello che dice il tavolo vale più di ogni calcolo
 Fissi = dict[int, tuple[int, int]]      # {casella: (pezzo, giro)}: questo pezzo sta qui, provato con le mani
@@ -162,7 +161,7 @@ def risolvi(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, c
         dire("Confronto i pezzi con la figura", 0.0)
         FL = cf.in_lab(cf.raddrizza(immagine, angoli, righe, colonne).bgr)
         W = cf.colori_iniziali(ind.T, ind.M, FL, np.ones(FL.shape[:2], np.float32))
-        U, _ = cf.energia_figura(cf.cambia_colori(ind.T, W), ind.M, FL, righe, colonne)
+        U, _ = cf.energia_figura(cf.cambia_pezzi(ind.T, W), ind.M, FL, righe, colonne)
         dire("Metto i primi pezzi", 0.35)
         sol = so.Solutore(righe, colonne, ind.tipi, ind.S, U, fissi, vietati)
         s = sol.ripassa(sol.cresci(sol.partenze()), giri=6)
@@ -173,12 +172,12 @@ def risolvi(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, c
         angoli = rf.sposta(angoli, righe, colonne, -salto[0], -salto[1])
     # secondo giro: figura rimessa in griglia sui pezzi già a posto, colori imparati da loro
     dire("Correggo la figura", 0.6)
-    nuovi = rf.riallinea(cf.cambia_colori(ind.T, W), ind.M, FL, angoli, righe, colonne, s.pezzo, s.giro)
+    nuovi = rf.riallinea(cf.cambia_pezzi(ind.T, W), ind.M, FL, angoli, righe, colonne, s.pezzo, s.giro)
     if nuovi is not None:
         angoli = nuovi
         FL = cf.in_lab(cf.raddrizza(immagine, angoli, righe, colonne).bgr)
     W = _colori_figura(ind, FL, s, righe, colonne)
-    U, _ = cf.energia_figura(cf.cambia_colori(ind.T, W), ind.M, FL, righe, colonne)
+    U, _ = cf.energia_figura(cf.cambia_pezzi(ind.T, W), ind.M, FL, righe, colonne)
     dire("Ripasso tutte le caselle", 0.8)
     sol = so.Solutore(righe, colonne, ind.tipi, ind.S, U, fissi, vietati,
                       lambda q, t: dire("Rifaccio le zone incerte", 0.88 + 0.11 * q) if t == "zone incerte" else None)
@@ -226,8 +225,9 @@ def _bordo_spostato(tipi: np.ndarray, s: so.Soluzione, righe: int, colonne: int)
 
 def descrivi(sol: so.Solutore, s: so.Soluzione, angoli: np.ndarray) -> Montato:
     """Quanto fidarsi di ogni pezzo messo."""
-    margine = sol.margini(s)
-    figura, incastro, stona = np.zeros(sol.N), np.zeros(sol.N), sol._stona(s.pezzo, s.giro)
+    m = sol.margini(s)
+    margine = m.dolce
+    figura, incastro = np.zeros(sol.N), np.zeros(sol.N)
     for c in np.nonzero(s.pezzo >= 0)[0]:
         p, g = s.pezzo[c], s.giro[c]
         figura[c] = sol.U[c, p, g]
@@ -235,9 +235,7 @@ def descrivi(sol: so.Solutore, s: so.Soluzione, angoli: np.ndarray) -> Montato:
             v = sol.vicini[c, d]
             if v >= 0 and s.pezzo[v] >= 0:
                 incastro[c] = max(incastro[c], sol.costo_vicino(d, s.pezzo[v], s.giro[v])[p, g])
-    sic = np.where(s.pezzo < 0, VUOTA, np.where(margine >= 12, SICURO, np.where(margine >= 5, PROBABILE, DUBBIO)))
-    # niente di meglio non vuol dire giusto: se manca il pezzo vero, quello messo lì stona con tutti i vicini
-    sic = np.where((sic > DUBBIO) & (stona > STONA), DUBBIO, sic)
+    sic = np.where(s.pezzo < 0, VUOTA, np.where(margine >= 6, SICURO, np.where(margine >= 3, PROBABILE, DUBBIO)))
     for c in sol.fissi:
         sic[c] = SICURO
     messi = set(s.pezzo[s.pezzo >= 0].tolist())

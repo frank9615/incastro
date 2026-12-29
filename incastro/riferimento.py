@@ -113,7 +113,7 @@ def _giro(immagine, angoli, righe, colonne, TL, M, forme, quanti, largo: bool, b
     FL = cf.in_lab(fig.bgr)
     m = slice(cf.BORDO + R * extra, -cf.BORDO - R * extra)
     W = cf.colori_iniziali(TL, M, FL[m, m], np.ones(FL[m, m].shape[:2], np.float32))
-    TC = cf.cambia_colori(TL, W)
+    TC = cf.cambia_pezzi(TL, W)
     # i pezzi più disegnati dicono il passo della griglia, quelli di bordo dove comincia
     var = cf.disegno(TC, M)
     buoni = np.array([f is not None and f.qualita > 0.3 for f in forme]) & (M[:, 0].sum((1, 2)) > 100)

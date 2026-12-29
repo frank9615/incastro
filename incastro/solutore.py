@@ -4,6 +4,9 @@ Due indizi, misurati nella stessa unità (logaritmi di probabilità, "nat"):
 - l'immagine: quanto il pezzo somiglia alla figura di riferimento in quella casella (`U`);
 - la forma: quanto i lati combaciano con quelli dei pezzi vicini (`S`).
 
+Non è detto che ci siano tutti i pezzi, né che siano tutti di questo puzzle: una casella può restare vuota
+e un pezzo può restare fuori, se metterli costa più che lasciarli lì.
+
 Si parte dai pezzi sicuri, si cresce attorno a loro, poi si ripassa tutto: a turno si prendono
 caselle che non si toccano fra loro e se ne ridistribuiscono i pezzi nel modo migliore possibile
 (problema di assegnazione, risolto in modo esatto). Ogni ripasso può solo migliorare il totale.
@@ -23,8 +26,12 @@ from scipy.optimize import linear_sum_assignment
 from .forma import DRITTO, IGNOTO, Combaci, Forma
 
 DR, DC = (-1, 0, 1, 0), (0, 1, 0, -1)
-VIETATO = 14.0      # lati che non possono stare vicini (due sporgenze, un lato dritto all'interno...)
-CASELLA_VUOTA = 75.0  # più di quattro lati sbagliati: una casella resta vuota solo se i pezzi sono finiti
+# Costi di un incastro, in nat: sotto zero è un indizio che i due pezzi sono vicini, sopra che non lo sono, zero
+# non dice niente. VIETATO è il massimo: più di così no, perché ogni tanto un lato è letto male (un lato vero
+# su centocinquanta).
+VIETATO = 5.0
+FUORI_POSTO = 6.0       # un lato dritto verso l'interno, o una sporgenza verso l'esterno
+RARO = 5.3              # un pezzo perso, o uno di un altro puzzle: uno su duecento
 
 
 def dimensioni_possibili(n_pezzi: int, n_bordo: int, proporzione: float | None = None,
@@ -51,11 +58,11 @@ def dimensioni_possibili(n_pezzi: int, n_bordo: int, proporzione: float | None =
     return sorted(candidati, key=lambda x: x[2])
 
 
-# Tarati su 1900 coppie di lati vere, fotografate col telefono: quanto pesa uno scarto di forma e quanto
-# una differenza di colore ai due lati del taglio.
-PESO_FORMA, E0 = 5.4, 0.002
-PESO_COLORE, C0 = 3.2, 12.8
-TIPICO = 0.004                       # scarto di forma normale fra due lati giusti
+# Tarati su 4700 coppie di lati vere contro tutte le altre, su tre puzzle fotografati: quanto pesa uno scarto
+# di forma, quanto una differenza di colore ai due lati del taglio, e quanto danno insieme due lati a caso.
+PESO_FORMA, E0 = 3.1, 0.0026
+PESO_COLORE, C0 = 2.4, 11.3
+A_CASO = 12.0
 
 
 def matrice_lati(forme: list[Forma | None], combaci: Combaci, colore: np.ndarray | None = None) -> np.ndarray:
@@ -64,17 +71,17 @@ def matrice_lati(forme: list[Forma | None], combaci: Combaci, colore: np.ndarray
     S = np.full((n, n), VIETATO, np.float32)
     a = combaci.sporgenze[:, 0] * 4 + combaci.sporgenze[:, 1]
     b = combaci.incavi[:, 0] * 4 + combaci.incavi[:, 1]
-    v = PESO_FORMA * (np.log1p((combaci.scarto / E0) ** 2) - np.log1p((TIPICO / E0) ** 2))
+    v = PESO_FORMA * np.log1p((combaci.scarto / E0) ** 2) - A_CASO
     if colore is not None:
         v = v + PESO_COLORE * np.log1p((colore / C0) ** 2)
-    v = np.minimum(v, VIETATO).astype(np.float32)
+    v = -np.logaddexp(-v, np.float32(-VIETATO)).astype(np.float32)
     S[np.ix_(a, b)] = v
     S[np.ix_(b, a)] = v.T
-    # un lato che la foto non mostra può combaciare con tutto: costo neutro
-    ignoti = np.array([f is None or f.tipi[i] == IGNOTO for f in forme for i in range(4)])
-    S[ignoti, :] = S[:, ignoti] = 0.35 * VIETATO
-    for p in range(len(forme)):
-        S[4 * p:4 * p + 4, 4 * p:4 * p + 4] = VIETATO
+    # un lato che la foto non mostra può combaciare con tutto; uno dritto, se è all'interno, è letto male
+    muti = np.array([f is None or f.tipi[i] in (IGNOTO, DRITTO) for f in forme for i in range(4)])
+    S[muti, :] = S[:, muti] = 0
+    for p in range(len(forme)):     # un pezzo spostato di una casella non trova più sé stesso accanto
+        S[4 * p:4 * p + 4, 4 * p:4 * p + 4] = 0
     return S
 
 
@@ -87,7 +94,15 @@ class Soluzione:
     pezzo: np.ndarray   # (righe*colonne,) indice del pezzo, -1 se vuota
     giro: np.ndarray    # (righe*colonne,)
     costo: float = np.inf
-    margine: np.ndarray | None = None   # quanto la scelta batte la migliore alternativa (nat)
+
+
+@dataclass
+class Margini:
+    """Quanto costerebbe cambiare ogni casella, in nat."""
+    duro: np.ndarray    # l'alternativa migliore
+    dolce: np.ndarray   # tutte le alternative insieme: cento pezzi quasi uguali fanno un dubbio anche se nessuno vince
+    altra: np.ndarray   # la casella con cui si farebbe lo scambio, -1 se nessuna
+    libero: np.ndarray  # il pezzo rimasto fuori che ci andrebbe, -1 se nessuno
 
 
 class Solutore:
@@ -101,82 +116,129 @@ class Solutore:
         self.avanzamento = avanzamento or _zitto
         self.rng = np.random.default_rng(seme)
         self.fissi = dict(fissi or {})
-        lati = np.arange(4 * self.P).reshape(self.P, 4)
-        self.idx = [lati[:, [(d + r) % 4 for r in range(4)]] for d in range(4)]
         self.vicini = np.full((self.N, 4), -1)
         for c in range(self.N):
             for d in range(4):
                 r, k = c // self.C + DR[d], c % self.C + DC[d]
                 if 0 <= r < self.R and 0 <= k < self.C:
                     self.vicini[c, d] = r * self.C + k
+        self.vuota, self.fuori = self._assenze()
         # bordo: verso l'esterno ci vuole un lato dritto, verso l'interno no
-        dritto = np.where(tipi == IGNOTO, 0.5, tipi == DRITTO).astype(np.float32)
+        dritto, ignoto = tipi == DRITTO, tipi == IGNOTO
+        fuori_posto = np.where(ignoto, 0.7, np.where(dritto, 0, FUORI_POSTO)).astype(np.float32)
         for d in range(4):
-            fd = dritto[:, [(d + r) % 4 for r in range(4)]]
+            lati = [(d + r) % 4 for r in range(4)]
             fuori = self.vicini[:, d] < 0
-            self.U[fuori] += VIETATO * (1 - fd)
-            self.U[~fuori] += 0.6 * VIETATO * fd
+            self.U[fuori] += fuori_posto[:, lati]
+            self.U[~fuori] += FUORI_POSTO * dritto[:, lati]
         for c, p in (vietati or ()):
             self.U[c, p] += 1e3
         for c, (p, g) in self.fissi.items():
             self.U[c] += 1e4
             self.U[:, p] += 1e4
             self.U[c, p, g] = -100.0
+        # quanto conviene ogni pezzo in ogni casella, coi vicini segnati in `_firma`: vedi `_netti`
+        self._firma = np.full((self.N, 4), -2)
+        self._netto = np.empty((self.N, self.P), np.float32)
+        self._verso = np.empty((self.N, self.P), np.int8)
+
+    def _assenze(self) -> tuple[float, np.ndarray]:
+        """Quanto costa una casella vuota, e quanto ogni pezzo lasciato fuori.
+
+        Se i pezzi sono meno delle caselle si sa già che qualcuna resterà vuota: costa meno. Lasciare fuori un
+        pezzo costa di meno se la figura non dice niente di lui (un cielo tutto uguale), perché metterlo in un
+        posto qualunque fra cento uguali non è un'informazione.
+        """
+        parte = np.clip(self.P / max(self.N, 1), 0.02, 1.0)
+        vuota = float(np.clip(np.log(parte / max(1.0 - parte, 1e-9)), -2.0, RARO))
+        u = self.U.reshape(self.N, -1, 4)
+        m = u.min((0, 2))
+        neutro = m - np.log(np.exp(m[None, :, None] - u).sum((0, 2)))
+        return vuota, (RARO + neutro).astype(np.float32)
 
     # --- costi -------------------------------------------------------------------------------
     def costo_vicino(self, d: int, q: int, g: int) -> np.ndarray:
         """Per ogni (pezzo, giro): costo del lato d contro il pezzo q con giro g che sta in direzione d."""
-        return self.S[4 * q + (d + 2 + g) % 4][self.idx[d]]
+        return np.roll(self.S[4 * q + (d + 2 + g) % 4].reshape(-1, 4), -d, 1)
 
     def costi_casella(self, c: int, pezzo: np.ndarray, giro: np.ndarray) -> np.ndarray:
-        t = self.U[c].copy()
+        """(pezzi, giri): figura e incastri coi vicini di adesso."""
+        return self._costi(np.array([c]), pezzo, giro)[0]
+
+    def _costi(self, caselle: np.ndarray, pezzo: np.ndarray, giro: np.ndarray) -> np.ndarray:
+        """`costi_casella` per molte caselle insieme: (caselle, pezzi, giri)."""
+        t = self.U[caselle]     # con un elenco di indici è già una copia
         for d in range(4):
-            v = self.vicini[c, d]
-            if v >= 0 and pezzo[v] >= 0:
-                t += self.costo_vicino(d, pezzo[v], giro[v])
+            v = self.vicini[caselle, d]
+            ok = np.nonzero(v >= 0)[0]
+            ok = ok[pezzo[v[ok]] >= 0]
+            w = v[ok]
+            s = self.S[4 * pezzo[w] + (d + 2 + giro[w]) % 4].reshape(len(ok), self.P, 4)
+            t[ok, :, :4 - d] += s[..., d:]
+            if d:
+                t[ok, :, 4 - d:] += s[..., :d]
+        return t
+
+    def _netti(self, caselle: np.ndarray, pezzo: np.ndarray, giro: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """(caselle, pezzi): quanto cambia il totale a mettere ogni pezzo in ogni casella, se fosse vuota, e con
+        che giro. Si rifà il conto solo dove i vicini sono cambiati: in un ripasso quasi nessuno."""
+        v = self.vicini[caselle]
+        firma = np.where((v >= 0) & (pezzo[v] >= 0), 4 * pezzo[v] + giro[v], -1)
+        rifare = (self._firma[caselle] != firma).any(1)
+        vecchie = caselle[rifare]
+        for b in np.array_split(vecchie, len(vecchie) // 128 + 1):
+            t = self._costi(b, pezzo, giro)
+            g = t.argmin(2)
+            self._verso[b] = g
+            self._netto[b] = np.take_along_axis(t, g[..., None], 2)[..., 0] - self.fuori - np.float32(self.vuota)
+        self._firma[vecchie] = firma[rifare]
+        return self._netto[caselle], self._verso[caselle]
+
+    def _costi_di(self, caselle: np.ndarray, chi: np.ndarray, pezzo: np.ndarray, giro: np.ndarray) -> np.ndarray:
+        """Quanto costa il pezzo `chi[k]` nella casella `caselle[k]`, nei quattro giri: (k, 4)."""
+        t = self.U[caselle, chi]
+        for d in range(4):
+            v = self.vicini[caselle, d]
+            ok = np.nonzero(v >= 0)[0]
+            ok = ok[pezzo[v[ok]] >= 0]
+            w = v[ok]
+            t[ok] += self.S[(4 * pezzo[w] + (d + 2 + giro[w]) % 4)[:, None],
+                            4 * chi[ok, None] + (d + np.arange(4)) % 4]
         return t
 
     def totale(self, pezzo: np.ndarray, giro: np.ndarray) -> float:
+        """Il costo di tutto: chi è messo, chi manca, chi è rimasto fuori."""
         piene = np.nonzero(pezzo >= 0)[0]
-        t = float(self.U[piene, pezzo[piene], giro[piene]].sum()) + CASELLA_VUOTA * (self.N - len(piene))
+        fuori = np.ones(self.P, bool)
+        fuori[pezzo[piene]] = False
+        t = float(self.U[piene, pezzo[piene], giro[piene]].sum()) + self.vuota * (self.N - len(piene)) \
+            + float(self.fuori[fuori].sum())
         for d in (1, 2):
-            v = self.vicini[:, d]
-            ok = (v >= 0) & (pezzo >= 0)
-            ok[ok] &= pezzo[v[ok]] >= 0
-            c = np.nonzero(ok)[0]
-            w = v[c]
+            c = piene[self.vicini[piene, d] >= 0]
+            w = self.vicini[c, d]
+            c, w = c[pezzo[w] >= 0], w[pezzo[w] >= 0]
             t += float(self.S[4 * pezzo[c] + (d + giro[c]) % 4, 4 * pezzo[w] + (d + 2 + giro[w]) % 4].sum())
         return t
 
     # --- crescita ----------------------------------------------------------------------------
-    def cresci(self, partenza: dict[int, tuple[int, int]], minimo_vicini: int = 1) -> Soluzione:
-        """Aggiunge un pezzo alla volta, sempre dove la scelta è più netta."""
+    def cresci(self, partenza: dict[int, tuple[int, int]]) -> Soluzione:
+        """Aggiunge un pezzo alla volta accanto a quelli già messi, sempre dove la scelta è più netta.
+
+        Dove mettere un pezzo qualunque costa più che lasciare vuoto, resta vuoto.
+        """
         pezzo, giro = np.full(self.N, -1), np.zeros(self.N, int)
         libero = np.ones(self.P, bool)
         costi = self.U.copy()
-        n_vic = np.zeros(self.N, int)
-        migliore = np.full(self.N, -1)
-        secondo = np.full(self.N, -1)
+        migliore, secondo, gm = np.full(self.N, -1), np.full(self.N, -1), np.zeros(self.N, int)
         voto = np.full(self.N, -np.inf)
-        gm = np.zeros(self.N, int)
 
         def valuta(c):
-            t = costi[c].min(1)
-            t = np.where(libero, t, np.inf)
-            k = min(2, int(libero.sum()))
-            if k == 0:
-                voto[c] = -np.inf
-                return
-            if k == 1:
-                a = int(np.argmin(t))
-                migliore[c], secondo[c], voto[c] = a, -1, 20.0 - t[a] / max(n_vic[c] + 1, 1)
-            else:
-                i = np.argpartition(t, 1)[:2]
-                a, b = i[np.argsort(t[i])]
-                migliore[c], secondo[c] = a, b
-                # scelta netta, e meglio se appoggiata a più vicini e con un costo basso in assoluto
-                voto[c] = min(t[b] - t[a], 25.0) - 0.35 * t[a] + 0.8 * n_vic[c]
-            gm[c] = int(np.argmin(costi[c, migliore[c]]))
+            v = np.where(libero, self.vuota + self.fuori - costi[c].min(1), -np.inf)    # quanto conviene
+            a = int(v.argmax())
+            va, v[a] = float(v[a]), -np.inf
+            b = int(v.argmax())
+            migliore[c], secondo[c], gm[c] = a, b, int(costi[c, a].argmin())
+            voto[c] = min(va - max(float(v[b]), 0.0), 25.0) + 0.35 * va if va > 0 else -np.inf
 
         def metti(c, p, g):
             pezzo[c], giro[c], libero[p] = p, g, False
@@ -186,30 +248,22 @@ class Solutore:
                 if v >= 0 and pezzo[v] < 0:
                     # visto dalla casella v, c sta in direzione opposta
                     costi[v] += self.costo_vicino((d + 2) % 4, p, g)
-                    n_vic[v] += 1
 
         for c, (p, g) in partenza.items():
             metti(c, p, g)
-        frontiera = {c for c in range(self.N) if pezzo[c] < 0 and n_vic[c] >= minimo_vicini}
-        for c in frontiera:
-            valuta(c)
+        for c in range(self.N):
+            if pezzo[c] < 0 and any(v >= 0 and pezzo[v] >= 0 for v in self.vicini[c]):
+                valuta(c)
         passi = 0
-        while frontiera and libero.any():
-            f = np.fromiter(frontiera, int)
-            c = int(f[np.argmax(voto[f])])
+        while libero.any():
+            c = int(voto.argmax())
             if not np.isfinite(voto[c]):
                 break
             p = int(migliore[c])
             metti(c, p, int(gm[c]))
-            frontiera.discard(c)
-            for d in range(4):
-                v = self.vicini[c, d]
-                if v >= 0 and pezzo[v] < 0 and n_vic[v] >= minimo_vicini:
-                    frontiera.add(int(v))
-                    valuta(v)
-            for v in frontiera:
-                if migliore[v] == p or secondo[v] == p:
-                    valuta(v)
+            rifare = set(np.nonzero(np.isfinite(voto) & ((migliore == p) | (secondo == p)))[0].tolist())
+            for v in rifare | {int(v) for v in self.vicini[c] if v >= 0 and pezzo[v] < 0}:
+                valuta(v)
             passi += 1
             if passi % 100 == 0:
                 self.avanzamento(passi / self.N, "crescita")
@@ -222,7 +276,7 @@ class Solutore:
         due = np.partition(per_pezzo, 1, axis=0)[:2]
         netto_p = due[1] - due[0]
         p1 = per_pezzo.argmin(1)
-        tre = np.partition(per_pezzo, 1, axis=1)[:, :2]
+        tre = np.partition(per_pezzo, 1, axis=1)[:, :2] if self.P > 1 else np.repeat(per_pezzo, 2, 1)
         netto_c = tre[:, 1] - tre[:, 0]
         presi: dict[int, tuple[int, int]] = {}
         for p in np.argsort(-netto_p):
@@ -230,11 +284,11 @@ class Solutore:
             if netto_p[p] < sicuri or p1[c] != p or netto_c[c] < sicuri / 2 or c in presi:
                 continue
             g = int(self.U[c, p].argmin())
-            if np.partition(self.U[c, p], 1)[1] - self.U[c, p, g] < 3 or self.U[c, p, g] > 0.7 * VIETATO:
+            if np.partition(self.U[c, p], 1)[1] - self.U[c, p, g] < 3 or self.U[c, p, g] > 4:
                 continue
             # chi è già accanto deve poterci stare
             v = [(d, int(v)) for d, v in enumerate(self.vicini[c]) if v in presi]
-            if any(self.costo_vicino(d, *presi[w])[p, g] > 0.7 * VIETATO for d, w in v):
+            if any(self.costo_vicino(d, *presi[w])[p, g] > 1 for d, w in v):
                 continue
             presi[c] = (int(p), g)
         for c, (p, g) in self.fissi.items():
@@ -278,28 +332,28 @@ class Solutore:
         return gruppi
 
     def _riassegna(self, caselle: np.ndarray, pezzo: np.ndarray, giro: np.ndarray):
-        caselle = np.array([c for c in caselle if c not in self.fissi])
+        caselle = np.array([c for c in caselle if c not in self.fissi], int)
         if not len(caselle):
             return
         usati = np.zeros(self.P, bool)
         usati[pezzo[pezzo >= 0]] = True
         attuali = pezzo[caselle]
         disponibili = np.concatenate([attuali[attuali >= 0], np.nonzero(~usati)[0]])
-        M = np.empty((len(caselle), len(disponibili) + len(caselle)), np.float32)
-        G = np.empty((len(caselle), len(disponibili)), np.int8)
-        for i, c in enumerate(caselle):
-            t = self.costi_casella(c, pezzo, giro)[disponibili]
-            G[i] = t.argmin(1)
-            M[i, :len(disponibili)] = np.take_along_axis(t, G[i][:, None].astype(int), 1)[:, 0]
-        M[:, len(disponibili):] = CASELLA_VUOTA
+        M, G = self._netti(caselle, pezzo, giro)
+        M, G = M[:, disponibili], G[:, disponibili]
+        conviene = M < 0
+        # chi finisce su un pezzo che non conviene resta vuoto; servono almeno tante colonne quante caselle
+        mancano = max(0, len(caselle) - len(disponibili))
+        M = np.concatenate([np.where(conviene, M, 0), np.zeros((len(caselle), mancano), M.dtype)], 1)
         i, j = linear_sum_assignment(M)
         pieno = j < len(disponibili)
+        pieno[pieno] = conviene[i[pieno], j[pieno]]
         pezzo[caselle[i[~pieno]]] = -1
         pezzo[caselle[i[pieno]]] = disponibili[j[pieno]]
         giro[caselle[i[pieno]]] = G[i[pieno], j[pieno]]
 
     # --- rifinitura --------------------------------------------------------------------------
-    def rifinisci(self, s: Soluzione, soglia: float = 12.0, giri: int = 6) -> Soluzione:
+    def rifinisci(self, s: Soluzione, soglia: float = 7.0, giri: int = 6) -> Soluzione:
         """Rifà da capo le zone incerte, tenendo in piedi molte ipotesi insieme.
 
         Il ripasso sposta un pezzo alla volta e non vede i gruppi intrecciati: sotto un logo, o in mezzo al
@@ -309,16 +363,12 @@ class Solutore:
         costo = self.totale(pezzo, giro)
         fatte: dict[frozenset, bytes] = {}
         for g in range(giri):
-            m, rivale = self._scambia(pezzo, giro)
-            dove = np.full(self.P, -1)
-            dove[pezzo[pezzo >= 0]] = np.nonzero(pezzo >= 0)[0]
-            incerta = (m < soglia) | (self._stona(pezzo, giro) > 24)
+            m = self._scambia(pezzo, giro)
+            incerta = m.duro < soglia
             incerta[list(self.fissi)] = False
             zone = self._zone(incerta)
-            for c in np.nonzero(m < soglia)[0]:     # chi ha un rivale altrove: le due zone insieme
-                r = dove[rivale[c]] if rivale[c] >= 0 else -1
-                if r >= 0:
-                    zone.append(self._allarga([int(c), int(r)], 1))
+            # chi ha un rivale altrove: le due zone insieme
+            zone += [self._allarga([int(c), int(m.altra[c])], 1) for c in np.nonzero(incerta & (m.altra >= 0))[0]]
             for k, z in enumerate(zone):
                 z = [c for c in z if c not in self.fissi]
                 chiave = frozenset(z)
@@ -335,32 +385,22 @@ class Solutore:
         self._scambia(pezzo, giro)
         return Soluzione(pezzo, giro, self.totale(pezzo, giro))
 
-    def _scambia(self, pezzo: np.ndarray, giro: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Scambi a due che migliorano, finché ce ne sono. Restituisce margini e rivali."""
+    def _scambia(self, pezzo: np.ndarray, giro: np.ndarray) -> Margini:
+        """Scambi a due che migliorano, finché ce ne sono."""
         for _ in range(12):
-            m, rivale = self._margini(Soluzione(pezzo, giro))
-            dove = np.full(self.P, -1)
-            dove[pezzo[pezzo >= 0]] = np.nonzero(pezzo >= 0)[0]
+            m = self.margini(Soluzione(pezzo, giro))
             toccate: set[int] = set()
-            for c in np.argsort(m):
-                if m[c] > -0.05:
+            for c in np.argsort(m.duro):
+                if m.duro[c] > -0.05:
                     break
-                r = int(dove[rivale[c]])
-                zona = [int(c)] + ([r] if r >= 0 else [])
-                if m[c] == -np.inf or toccate & set(self._allarga(zona, 1)) or set(zona) & set(self.fissi):
+                zona = [int(c)] + ([int(m.altra[c])] if m.altra[c] >= 0 else [])
+                if toccate & set(self._allarga(zona, 1)) or set(zona) & set(self.fissi):
                     continue
-                self._zona(zona, pezzo, giro, extra=[int(rivale[c])])
+                self._zona(zona, pezzo, giro, extra=int(m.libero[c]))
                 toccate |= set(zona)
             if not toccate:
                 break
-        return m, rivale
-
-    def _stona(self, pezzo: np.ndarray, giro: np.ndarray) -> np.ndarray:
-        """Quanto ogni pezzo messo stona con la figura e con i vicini, oltre il normale."""
-        fuori = np.zeros(self.N)
-        for c in np.nonzero(pezzo >= 0)[0]:
-            fuori[c] = self.costi_casella(c, pezzo, giro)[pezzo[c], giro[c]] - 2.0 * (pezzo[self.vicini[c]] >= 0).sum()
-        return fuori
+        return m
 
     def _allarga(self, zona: list[int], passi: int) -> list[int]:
         zona = set(zona)
@@ -395,8 +435,7 @@ class Solutore:
                                      for j in range(max(x, 0), min(x + 7, self.C))])
         return zone
 
-    def _zona(self, zona: list[int], pezzo: np.ndarray, giro: np.ndarray, fascio: int = 250,
-              extra: list[int] | None = None) -> None:
+    def _zona(self, zona: list[int], pezzo: np.ndarray, giro: np.ndarray, fascio: int = 250, extra: int = -1) -> None:
         """La disposizione migliore dei pezzi di poche caselle: si riempiono una alla volta tenendo in piedi
         le `fascio` ipotesi migliori."""
         # in ordine: prima le caselle che toccano più pezzi già decisi
@@ -407,29 +446,26 @@ class Solutore:
                                               for v in self.vicini[z]), -z))
             ordine.append(c)
             resto.discard(c)
-        chi = [int(pezzo[c]) for c in ordine if pezzo[c] >= 0]
+        caselle = np.array(ordine)
+        chi = [int(p) for p in pezzo[caselle] if p >= 0]
         usati = np.zeros(self.P, bool)
         usati[pezzo[pezzo >= 0]] = True
         liberi = np.nonzero(~usati)[0]
         if len(liberi):
-            vicini = np.unique([liberi[np.argsort(self.costi_casella(c, pezzo, giro)[liberi].min(1))[:3]]
-                                for c in ordine])
-            chi += [int(p) for p in vicini]
-        chi = np.array(chi + [p for p in extra or [] if p not in chi and not usati[p]])
+            t = self._netti(caselle, pezzo, giro)[0][:, liberi]
+            chi += np.unique(liberi[np.argsort(t, 1)[:, :3]]).tolist()
+            if extra >= 0 and extra not in chi:
+                chi.append(extra)
+        chi = np.array(chi, int)
         n, m = len(ordine), len(chi)
+        if not m:
+            return
         posto = {c: k for k, c in enumerate(ordine)}
-        base = np.empty((n, m, 4), np.float32)
-        coppie: list[list[tuple[int, int]]] = [[] for _ in range(n)]
-        for k, c in enumerate(ordine):
-            t = self.U[c][chi].copy()
-            for d in range(4):
-                v = int(self.vicini[c, d])
-                if v in posto:
-                    if posto[v] < k:
-                        coppie[k].append((d, posto[v]))
-                elif v >= 0 and pezzo[v] >= 0:
-                    t += self.costo_vicino(d, pezzo[v], giro[v])[chi]
-            base[k] = t
+        fermi = pezzo.copy()        # solo chi resta dov'è
+        fermi[caselle] = -1
+        base = self._costi(caselle, fermi, giro)[:, chi] - self.fuori[chi][None, :, None]
+        coppie = [[(d, posto[int(v)]) for d, v in enumerate(self.vicini[c]) if posto.get(int(v), n) < k]
+                  for k, c in enumerate(ordine)]
         lati = (4 * chi[:, None] + np.arange(4)).ravel()
         Z = self.S[np.ix_(lati, lati)]
         colonne = [(4 * np.arange(m)[:, None] + (d + np.arange(4)) % 4).ravel() for d in range(4)]
@@ -446,12 +482,11 @@ class Solutore:
 
         indice = {int(p): i for i, p in enumerate(chi)}
         ora = np.array([[4 * indice[int(pezzo[c])] + int(giro[c]) if pezzo[c] >= 0 else -1 for c in ordine]])
-        costo_ora = sum(float(aggiunta(k, ora)[0, ora[0, k]]) if ora[0, k] >= 0 else CASELLA_VUOTA for k in range(n))
+        costo_ora = sum(float(aggiunta(k, ora)[0, ora[0, k]]) if ora[0, k] >= 0 else self.vuota for k in range(n))
         costo, scelta = self._fascio(base, aggiunta, fascio)
         if n > 5:
             vicine = np.array([[posto.get(int(v), -1) for v in self.vicini[c]] for c in ordine])
-            decisi = np.array([sum(v >= 0 and int(v) not in posto and pezzo[v] >= 0 for v in self.vicini[c])
-                               for c in ordine])
+            decisi = np.array([sum(v >= 0 and fermi[v] >= 0 for v in self.vicini[c]) for c in ordine])
             altro, altra = self._semina(base, Z, colonne, vicine, decisi)
             if altro < costo:
                 costo, scelta = altro, altra
@@ -459,22 +494,20 @@ class Solutore:
             for c, q in zip(ordine, scelta, strict=True):
                 pezzo[c], giro[c] = (int(chi[q // 4]), int(q % 4)) if q >= 0 else (-1, 0)
 
-    @staticmethod
-    def _fascio(base: np.ndarray, aggiunta, fascio: int) -> tuple[float, np.ndarray]:
+    def _fascio(self, base: np.ndarray, aggiunta, fascio: int) -> tuple[float, np.ndarray]:
         """Riempie le caselle in ordine tenendo in piedi le ipotesi migliori."""
         n, m = base.shape[:2]
-        minimi = base.min(2)        # (caselle, pezzi): il meno che può costare ognuno in ognuna
+        minimi = np.minimum(base.min(2), self.vuota)        # (caselle, pezzi): il meno che può costare ognuno
         voti, scelte = np.zeros(1, np.float32), np.full((1, n), -1)
         presi = np.zeros((1, m), bool)
         for k in range(n):
             t = voti[:, None] + aggiunta(k, scelte)
             t[np.repeat(presi, 4, 1)] = np.inf
-            if m < n:       # mancano pezzi: qualche casella resta vuota
-                t = np.concatenate([t, voti[:, None] + CASELLA_VUOTA], 1)
+            t = np.concatenate([t, voti[:, None] + self.vuota], 1)
             piatto = t.ravel()
             quanti = min(3 * fascio, int(np.isfinite(piatto).sum()))
             i = np.argpartition(piatto, quanti - 1)[:quanti] if quanti < len(piatto) else np.arange(len(piatto))
-            b, q = np.divmod(i, t.shape[1])
+            b, q = np.divmod(i, 4 * m + 1)
             q = np.where(q == 4 * m, -1, q)
             voti, scelte, presi = piatto[i], scelte[b].copy(), presi[b].copy()
             scelte[:, k] = q
@@ -483,7 +516,7 @@ class Solutore:
             if len(voti) > fascio:      # si tengono quelle che lasciano pezzi buoni per le caselle dopo
                 resta = np.zeros(len(voti), np.float32)
                 for j in range(k + 1, n):
-                    resta += np.where(presi, CASELLA_VUOTA, minimi[j]).min(1)
+                    resta += np.where(presi, self.vuota, minimi[j]).min(1)
                 i = np.argpartition(voti + resta, fascio)[:fascio]
                 voti, scelte, presi = voti[i], scelte[i], presi[i]
         j = int(voti.argmin())
@@ -507,8 +540,9 @@ class Solutore:
         for _ in range(n):
             t = C.reshape(volte, n, m, 4).min(3)
             t = np.where(usati[:, None], 1e3, t)
-            due = np.partition(t, 1, axis=2)[..., :2] if m > 1 else np.repeat(t, 2, 2)
-            voto = np.minimum(due[..., 1] - due[..., 0], 25) - 0.35 * due[..., 0] + 0.8 * toccate
+            due = np.partition(t, 1, axis=2)[..., :2] if m > 1 else np.concatenate([t, t + 1e3], 2)
+            conviene = self.vuota - due[..., 0]
+            voto = np.minimum(np.minimum(due[..., 1], self.vuota) - due[..., 0], 25) + 0.35 * conviene
             voto = voto + caso * self.rng.standard_normal(voto.shape)
             voto[toccate == 0] -= 100
             voto[~libere] = -np.inf
@@ -516,9 +550,9 @@ class Solutore:
             libere[R, k] = False
             p = t[R, k].argmin(1)
             costo = t[R, k, p]
-            pieni = costo < 900
+            pieni = costo < self.vuota
             q = 4 * p + C.reshape(volte, n, m, 4)[R, k, p].argmin(1)
-            totale += np.where(pieni, costo, CASELLA_VUOTA)
+            totale += np.where(pieni, costo, self.vuota)
             scelte[R, k] = np.where(pieni, q, -1)
             usati[R[pieni], p[pieni]] = True
             for d in range(4):
@@ -532,55 +566,62 @@ class Solutore:
         return float(totale[j]), scelte[j]
 
     # --- sicurezza ---------------------------------------------------------------------------
-    def margini(self, s: Soluzione) -> np.ndarray:
-        """Per ogni casella: di quanto il pezzo scelto batte la migliore alternativa, scambi compresi."""
-        return self._margini(s)[0]
+    def margini(self, s: Soluzione) -> Margini:
+        """Per ogni casella, quanto costano le alternative: un altro giro, un altro pezzo, lo scambio con
+        un'altra casella, il vuoto."""
+        pezzo, giro = s.pezzo, s.giro
+        netti = self._netti(np.arange(self.N), pezzo, giro)[0]
+        piene, vuote = np.nonzero(pezzo >= 0)[0], np.nonzero(pezzo < 0)[0]
+        chi = pezzo[piene]
+        k = len(piene)
+        m = Margini(np.full(self.N, np.inf), np.full(self.N, np.inf), np.full(self.N, -1), np.full(self.N, -1))
+        liberi = np.setdiff1d(np.arange(self.P), chi)
+        if len(liberi) and len(vuote):
+            t = netti[np.ix_(vuote, liberi)]
+            j = t.argmin(1)
+            m.duro[vuote], m.libero[vuote] = t[np.arange(len(vuote)), j], liberi[j]
+            m.dolce[vuote] = -np.logaddexp.reduce(-t, axis=1)
+        if not k:
+            return m
+        q = np.arange(k)
+        propri = self._costi_di(piene, chi, pezzo, giro)
+        ora = propri[q, giro[piene]] - self.fuori[chi] - self.vuota
+        altri = propri - propri[q, giro[piene]][:, None]
+        altri[q, giro[piene]] = np.inf
+        # scambio fra due caselle piene; se lì il pezzo dell'altra non conviene, una resta vuota
+        A = np.minimum(netti[np.ix_(piene, chi)], 0)
+        D = A + A.T - ora[:, None] - ora[None]
+        D[q, q] = np.inf
+        self._scambi_vicini(D, piene, ora, pezzo, giro)
+        voci = np.concatenate([altri, -ora[:, None], netti[np.ix_(piene, liberi)] - ora[:, None],
+                               netti[np.ix_(vuote, chi)].T - ora[:, None], D], 1)
+        j = voci.argmin(1)
+        m.duro[piene] = voci[q, j]
+        m.dolce[piene] = -np.logaddexp.reduce(-voci, axis=1)
+        f, v = len(liberi), len(vuote)
+        m.libero[piene] = np.where((j >= 5) & (j < 5 + f), np.append(liberi, -1)[np.clip(j - 5, 0, f)], -1)
+        dove = np.concatenate([vuote, piene])
+        m.altra[piene] = np.where(j >= 5 + f, dove[np.clip(j - 5 - f, 0, v + k - 1)], -1)
+        return m
 
-    def _margini(self, s: Soluzione) -> tuple[np.ndarray, np.ndarray]:
-        m, rivale = np.full(self.N, -np.inf), np.full(self.N, -1)
-        propri = np.zeros(self.N)
-        tutti = np.empty((self.N, self.P), np.float32)
-        for c in range(self.N):
-            tutti[c] = self.costi_casella(c, s.pezzo, s.giro).min(1)
-            if s.pezzo[c] >= 0:
-                propri[c] = tutti[c, s.pezzo[c]]
-        dove = np.full(self.P, -1)
-        dove[s.pezzo[s.pezzo >= 0]] = np.nonzero(s.pezzo >= 0)[0]
-        altrove = dove >= 0
-        for c in range(self.N):
-            p = s.pezzo[c]
-            if p < 0:
+    def _scambi_vicini(self, D: np.ndarray, piene: np.ndarray, ora: np.ndarray, pezzo: np.ndarray,
+                       giro: np.ndarray) -> None:
+        """Se le due caselle si toccano lo scambio va contato coi due pezzi già al posto nuovo."""
+        indice = np.full(self.N, -1)
+        indice[piene] = np.arange(len(piene))
+        giri = np.arange(4)
+        for d in (1, 2):
+            a = piene[self.vicini[piene, d] >= 0]
+            a = a[pezzo[self.vicini[a, d]] >= 0]
+            b = self.vicini[a, d]
+            if not len(a):
                 continue
-            # mettere q al posto di p: se q era in un'altra casella, p va lì
-            perdita = tutti[c] - propri[c]
-            perdita[altrove] += tutti[dove[altrove], p] - propri[dove[altrove]]
-            perdita[p] = np.inf
-            # se le due caselle si toccano il conto sopra è falso: la rifinitura le prova davvero, qui no
-            for v in self.vicini[c]:
-                if v >= 0 and s.pezzo[v] >= 0:
-                    perdita[s.pezzo[v]] = max(perdita[s.pezzo[v]], self._scambio(c, int(v), s))
-            rivale[c] = int(perdita.argmin())
-            m[c] = perdita[rivale[c]]
-        return m, rivale
-
-    def _scambio(self, a: int, b: int, s: Soluzione) -> float:
-        """Quanto costerebbe scambiare i pezzi di due caselle vicine, coi giri migliori."""
-        pa, pb = s.pezzo[a], s.pezzo[b]
-        d = int(np.nonzero(self.vicini[a] == b)[0][0])
-        e = (d + 2) % 4
-
-        def conto(c, p, salta):
-            t = self.U[c][p].copy()
-            for k in range(4):
-                v = self.vicini[c, k]
-                if k != salta and v >= 0 and s.pezzo[v] >= 0:
-                    t += self.costo_vicino(k, s.pezzo[v], s.giro[v])[p]
-            return t
-
-        def fra(p, q):      # p in a, q in b, per tutti i giri
-            i, j = 4 * p + (d + np.arange(4)) % 4, 4 * q + (e + np.arange(4)) % 4
-            return self.S[np.ix_(i, j)]
-
-        ora = conto(a, pa, d)[s.giro[a]] + conto(b, pb, e)[s.giro[b]] + fra(pa, pb)[s.giro[a], s.giro[b]]
-        poi = conto(a, pb, d)[:, None] + conto(b, pa, e)[None] + fra(pb, pa)
-        return float(poi.min() - ora)
+            p, q, i, j = pezzo[a], pezzo[b], indice[a], indice[b]
+            fra = self.S[4 * p + (d + giro[a]) % 4, 4 * q + (d + 2 + giro[b]) % 4]
+            adesso = ora[i] + ora[j] - fra
+            costo_a = self._costi_di(a, q, pezzo, giro) - self.fuori[q, None] - self.vuota
+            costo_b = self._costi_di(b, p, pezzo, giro) - self.fuori[p, None] - self.vuota
+            insieme = self.S[4 * q[:, None, None] + (d + giri[:, None]) % 4, 4 * p[:, None, None] + (d + 2 + giri) % 4]
+            poi = (costo_a[:, :, None] + costo_b[:, None, :] + insieme).reshape(len(a), -1).min(1)
+            poi = np.minimum(poi, np.minimum(np.minimum(costo_a.min(1), costo_b.min(1)), 0))
+            D[i, j] = D[j, i] = poi - adesso
