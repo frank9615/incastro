@@ -625,9 +625,10 @@ export function monta(radice, ctx) {
     barra.quota(totale ? quanti / totale : 0);
     for (const [k, t] of Object.entries(tasti)) t.setAttribute('aria-pressed', String(k === ordine));
 
-    // un traguardo appena raggiunto resta scritto per qualche secondo
-    if (prima && quanti > prima.fatti) {
-      const riga_ = manca_.righe.findIndex((n, r) => !n && prima.manca.righe[r]), parte = [0.25, 0.5, 0.75].find((q) => prima.fatti < q * totale && quanti >= q * totale);
+    // un traguardo appena raggiunto resta scritto per qualche secondo; negli ultimi pezzi conta solo quanti ne mancano
+    const resto = totale - quanti;
+    if (prima && quanti > prima.fatti && resto > 24) {
+      const riga_ = manca_.righe.findIndex((n, r) => !n && prima.manca.righe[r]), parte = [0.75, 0.5, 0.25].find((q) => prima.fatti < q * totale && quanti >= q * totale);
       const nuova = !manca_.bordo && prima.manca.bordo ? 'Il bordo è finito' : parte ? { 0.25: 'Un quarto è fatto', 0.5: 'Sei a metà', 0.75: 'Tre quarti fatti: il più è dietro' }[parte]
         : riga_ >= 0 ? `La riga ${riga_ + 1} è finita` : null;
       if (nuova) {
@@ -636,7 +637,7 @@ export function monta(radice, ctx) {
       }
     }
     prima = { fatti: quanti, manca: manca_ };
-    const resto = totale - quanti, r = c.prossima == null ? 0 : Math.floor(c.prossima / C), n = manca_.righe[r];
+    const r = c.prossima == null ? 0 : Math.floor(c.prossima / C), n = manca_.righe[r];
     meta.classList.toggle('festa', !!festa);
     const testo = festa ? festa.testo : !resto ? '' : resto <= 24 ? (resto === 1 ? 'Ne manca uno' : `Ne mancano ${resto}`)
       : ordine === 'bordo' && manca_.bordo ? `Ancora ${manca_.bordo} per finire il bordo` : `Ancora ${n} per finire la riga ${r + 1}`;
