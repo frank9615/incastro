@@ -172,6 +172,12 @@ def scatta(P, xy, ang, sfondo, q, Hz, luce, rng, foto, scena=None):
             z *= 1 - 0.35 * _sagoma(z.shape, v - a + 3, 2.0)[..., None]
             m = _sagoma(z.shape, v - a)[..., None]
             z[:] = z * (1 - m) + np.array(colore, np.float32) * m
+    for p, colore, lucido in sc.get("oggetti", ()):         # cose che non sono pezzi, appoggiate prima di loro
+        v = _porta(H0, p)
+        img *= 1 - 0.4 * _sagoma(img.shape, v + 3, 3.0)[..., None]
+        m = _sagoma(img.shape, v)[..., None]
+        sfuma = 1 + lucido * np.linspace(-1, 1, W, dtype=np.float32)[None, :, None]
+        img[:] = img * (1 - m) + np.array(colore, np.float32) * sfuma * m
     cartone = np.array(sc.get("cartone", (142, 152, 158)), np.float32)
     verso_luce = -np.array(luci[0]["ombra"], float) / max(np.hypot(*luci[0]["ombra"]), 1e-6)
     for p, _, scala in vis:
