@@ -18,9 +18,12 @@ import numpy as np
 from .lavoro import mappa
 
 DRITTO, SPORGENZA, INCAVO = 0, 1, -1
-IGNOTO = 9          # lato che la foto non mostra intero
+IGNOTO = 9          # lato che la foto non mostra intero, o letto male
 PUNTI_LATO = 64
 PASSO = 0.01  # passo del contorno ricampionato, in unità di "lato" = radice dell'area
+# Quanto un lato si scosta dalla retta fra i suoi angoli. Uno dritto quasi niente, una sporgenza o un incavo
+# almeno 0,2. In mezzo c'è quello che resta di un incavo che la foto ha chiuso o di una sporgenza tagliata via.
+PIATTO, VERO = 0.045, 0.13
 
 
 @dataclass
@@ -204,6 +207,16 @@ def _quattro_angoli(c: np.ndarray, misure: tuple[float, float] | None, attesi: n
     return idx[comb[k]], p[comb[k]], float(punti[k])
 
 
+def _tipo(profondo: np.ndarray) -> int:
+    """Dritto, sporgenza o incavo; ignoto se non è chiaramente nessuno dei tre."""
+    alto = np.abs(profondo).max()
+    if alto < PIATTO:
+        return DRITTO
+    if alto < VERO or np.quantile(np.abs(profondo), 0.82) < 0.055:
+        return IGNOTO
+    return SPORGENZA if profondo.max() > -profondo.min() else INCAVO
+
+
 def analizza(contorno: np.ndarray, misure: tuple[float, float] | None = None,
              prima: Forma | None = None) -> Forma | None:
     """Dal contorno alla forma. `misure` = (larghezza, altezza) tipiche di una casella, se note.
@@ -234,10 +247,7 @@ def analizza(contorno: np.ndarray, misure: tuple[float, float] | None = None,
         u = (b - a) / L
         fuori = np.array([u[1], -u[0]])
         locale = np.stack([(tratto - a) @ u, (tratto - a) @ fuori], axis=1)
-        profondo = ricampiona(locale, 100)[:, 1]
-        # un lato dritto resta tale anche con un granello di sporco attaccato: conta la maggior parte dei punti
-        dritto = np.quantile(np.abs(profondo), 0.82) < 0.055
-        tipi[i] = DRITTO if dritto else (SPORGENZA if profondo.max() > -profondo.min() else INCAVO)
+        tipi[i] = _tipo(ricampiona(locale, 100)[:, 1])
         if tipi[i] == INCAVO:
             locale = np.stack([L - locale[::-1, 0], -locale[::-1, 1]], axis=1)
         profili[i] = ricampiona(locale, PUNTI_LATO)
