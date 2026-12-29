@@ -348,11 +348,12 @@ export function monta(radice, ctx) {
 
   let passi = [];
   function disegnaLavoro() {
+    const elenco = passi.length ? passi : ['Riprendo in mano i pezzi'];     // i primi secondi, prima che il server dica che cosa fa
     riempi(`lavoro|${passi.length}`,
       h('div', { class: 'pila' }, h('h2', {}, 'Sto cercando il posto di ogni pezzo'),
         h('p', { class: 'piano' }, 'Puoi lasciarmi lavorare e tornare fra poco.')),
-      () => h('ol', { class: 'passi-lavoro' }, passi.map((t, i) => h('li', { class: i === passi.length - 1 ? 'ora' : '' },
-        i === passi.length - 1 ? h('i', { class: 'punto' }) : icona('fatto'), h('span', {}, t)))),
+      () => h('ol', { class: 'passi-lavoro' }, elenco.map((t, i) => h('li', { class: i === elenco.length - 1 ? 'ora' : '' },
+        i === elenco.length - 1 ? h('i', { class: 'punto' }) : icona('fatto'), h('span', {}, t)))),
       () => h('footer', {}, bottone('Ferma', { icona: 'ferma', grande: true, su: () => ctx.post('ferma') })));
   }
 
