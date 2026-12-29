@@ -575,7 +575,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         ancora niente di questo puzzle."""
         return racconta_stato(p, motore)
 
-    @mcp.strumento("guarda_figura", {
+    @mcp.strumento("guarda_figura", proprieta={
         "griglia": {"type": "boolean", "description": "true: la figura divisa nelle caselle del puzzle."}},
         racconto=lambda a: "Guarda la figura divisa in caselle" if a.get("griglia") else "Guarda la figura")
     def guarda_figura(p, griglia=False):
@@ -598,7 +598,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             testo += f" Angoli già salvati ({'dall utente, a mano' if f['da'] == 'mano' else 'da te'}): {angoli}."
         return [testo, Immagine(dati)]
 
-    @mcp.strumento("imposta_figura", {
+    @mcp.strumento("imposta_figura", proprieta={
         "angoli": {"type": "array", "minItems": 4, "maxItems": 4, "items": PUNTO,
                    "examples": [[[210, 180], [905, 176], [911, 1130], [204, 1138]]],
                    "description": "I quattro angoli come [x, y]: alto a sinistra, alto a destra, basso a destra, basso a "
@@ -646,7 +646,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                      "richiama imposta_figura con gli angoli corretti; se va bene hai finito.")
         return [" ".join(esito), Immagine(viste.angoli_da_vicino(p, nuovi))]
 
-    @mcp.strumento("guarda_tavolo", {
+    @mcp.strumento("guarda_tavolo", proprieta={
         "pezzi": PEZZI | {"maxItems": 60}, "parte": {"type": "integer", "minimum": 1, "maximum": viste.PARTI}},
         racconto=lambda a: f"Cerca sul tavolo {_i_pezzi(a['pezzi'])}" if a.get("pezzi") else "Guarda il tavolo")
     def guarda_tavolo(p, pezzi=None, parte=None):
@@ -659,17 +659,17 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             f"Il tavolo coi suoi {len(t['pezzi'])} pezzi" + (f", parte {parte} di {viste.PARTI}." if parte else ".")]
         return ["\n".join(testo), Immagine(viste.tavolo(p, numeri or None, None if numeri else parte))]
 
-    @mcp.strumento("guarda_pezzi", {"pezzi": PEZZI | {"maxItems": FOGLIO}}, ["pezzi"],
+    @mcp.strumento("guarda_pezzi", proprieta={"pezzi": PEZZI | {"maxItems": FOGLIO}}, obbligatori=["pezzi"],
                    racconto=lambda a: f"Guarda da vicino {_i_pezzi(a['pezzi'])}")
     def guarda_pezzi(p, pezzi):
         """Alcuni pezzi grandi, uno accanto all'altro, ognuno col suo numero e la casella dove va. Quelli che hanno un
         posto sono girati come staranno nel puzzle."""
         return Immagine(viste.pezzi(p, _esistono(len(scena_tavolo(p)["pezzi"]), pezzi)))
 
-    @mcp.strumento("guarda_zona", {
+    @mcp.strumento("guarda_zona", proprieta={
         "da": CASELLA | {"description": "L'angolo in alto a sinistra della zona, per esempio «r3 c5»."},
         "a": CASELLA | {"description": "L'angolo in basso a destra. Se manca, si vede `da` con due caselle attorno."}},
-        ["da"], racconto=lambda a: f"Guarda la zona {_a_voce(a['da'])}")
+        obbligatori=["da"], racconto=lambda a: f"Guarda la zona {_a_voce(a['da'])}")
     def guarda_zona(p, da, a=None):
         """Una zona del puzzle finito, due volte alla stessa scala: la figura e i pezzi montati, coi loro numeri.
         Numero bianco: sicuro; giallo: probabile; rosso: dubbio; verde: già messo dall'utente. I numeri arrivano anche
@@ -694,7 +694,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             righe.append(f"r{r + 1}: {', '.join(voci)}")
         return ["\n".join(righe), Immagine(viste.zona(p, r0, c0, r1, c1, None if a else [n]))]
 
-    @mcp.strumento("confronta", {"caselle": CASELLE | {"maxItems": CONFRONTI}}, ["caselle"],
+    @mcp.strumento("confronta", proprieta={"caselle": CASELLE | {"maxItems": CONFRONTI}}, obbligatori=["caselle"],
                    racconto=lambda a: (f"Confronta {len(a['caselle'])} caselle con la figura" if len(a["caselle"]) > 1
                                        else f"Confronta con la figura {_a_voce(a['caselle'][0])}"))
     def confronta(p, caselle):
@@ -706,7 +706,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         quali = list(dict.fromkeys(o.casella(c) for c in caselle))
         return ["\n".join(o.riga(c) for c in quali), Immagine(viste.confronti(p, quali))]
 
-    @mcp.strumento("dubbi", {"quanti": {"type": "integer", "minimum": 1, "maximum": 150,
+    @mcp.strumento("dubbi", proprieta={"quanti": {"type": "integer", "minimum": 1, "maximum": 150,
                                         "description": "Quante caselle al massimo (di solito 60)."}},
                    racconto="Apre l'elenco dei dubbi")
     def elenco_dubbi(p, quanti=60):
@@ -718,7 +718,8 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         risolto(p)
         return racconta_dubbi(p, motore, quanti)
 
-    @mcp.strumento("candidati", {"casella": CASELLA, "pezzi": PEZZI | {"maxItems": 6}}, ["casella"],
+    @mcp.strumento("candidati", proprieta={"casella": CASELLA, "pezzi": PEZZI | {"maxItems": 6}},
+                   obbligatori=["casella"],
                    racconto=lambda a: f"Prova altri pezzi in {_a_voce(a['casella'])}")
     def candidati(p, casella, pezzi=None):
         """I pezzi che potrebbero stare in una casella. L'immagine mostra prima la figura, poi ogni candidato disegnato
@@ -743,7 +744,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                          f"{q + 1}: {o.stanza(q)}; {o.descrivi(c, q, g)}; scambiandoli {t[q]:+.0f} punti; lato_su {g + 1}")
         return ["\n".join(righe), Immagine(viste.candidati(p, o.posa, o.dal_tavolo, c, disegni))]
 
-    @mcp.strumento("trova", {"pezzi": PEZZI | {"maxItems": 40}, "caselle": CASELLE | {"maxItems": 40}},
+    @mcp.strumento("trova", proprieta={"pezzi": PEZZI | {"maxItems": 40}, "caselle": CASELLE | {"maxItems": 40}},
                    racconto=lambda a: (f"Cerca {_i_pezzi(a['pezzi'])}" if a.get("pezzi") else
                                        f"Cerca il pezzo di {_a_voce(a['caselle'][0])}" if a.get("caselle") else ""))
     def trova(p, pezzi=None, caselle=None):
@@ -777,7 +778,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         return "\n".join(righe)
 
     # --- decidere
-    @mcp.strumento("metti", {"mosse": _mosse(lato_su=GIRO)}, ["mosse"], solo_lettura=False,
+    @mcp.strumento("metti", proprieta={"mosse": _mosse(lato_su=GIRO)}, obbligatori=["mosse"], solo_lettura=False,
                    racconto=lambda a: (f"Sposta il pezzo {a['mosse'][0]['pezzo']} in {_a_voce(a['mosse'][0]['casella'])}"
                                        if len(a["mosse"]) == 1 else f"Sposta {len(a['mosse'])} pezzi"))
     def metti(p, mosse):
@@ -803,7 +804,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             annota(p, f"Spostato il pezzo {n + 1} in {_a_voce(o.nome(c))}", pezzi=[n + 1])
         return f"Segnato: {'; '.join(fatte)}. Quando hai finito con tutte le decisioni chiama ricalcola."
 
-    @mcp.strumento("vieta", {"mosse": _mosse()}, ["mosse"], solo_lettura=False,
+    @mcp.strumento("vieta", proprieta={"mosse": _mosse()}, obbligatori=["mosse"], solo_lettura=False,
                    racconto=lambda a: (f"Esclude il pezzo {a['mosse'][0]['pezzo']} da {_a_voce(a['mosse'][0]['casella'])}"
                                        if len(a["mosse"]) == 1 else f"Esclude {len(a['mosse'])} pezzi dal loro posto"))
     def vieta(p, mosse):
@@ -819,7 +820,8 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         detto = "; ".join(f"{n + 1} non sta in {o.nome(c)}" for c, n in coppie)
         return f"Segnato: {detto}. Quando hai finito chiama ricalcola."
 
-    @mcp.strumento("conferma", {"caselle": CASELLE | {"maxItems": 150}}, ["caselle"], solo_lettura=False,
+    @mcp.strumento("conferma", proprieta={"caselle": CASELLE | {"maxItems": 150}}, obbligatori=["caselle"],
+                   solo_lettura=False,
                    racconto=lambda a: (f"Conferma {len(a['caselle'])} caselle" if len(a["caselle"]) > 1
                                        else f"Conferma {_a_voce(a['caselle'][0])}"))
     def conferma(p, caselle):
@@ -860,9 +862,9 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         return " ".join(testo)
 
     # --- quello che succede sul tavolo
-    @mcp.strumento("montaggio", {
+    @mcp.strumento("montaggio", proprieta={
         "azione": {"type": "string", "enum": ["messo", "tolto", "non_entra", "salta"]},
-        "pezzi": PEZZI | {"maxItems": 60}, "caselle": CASELLE | {"maxItems": 60}}, ["azione"], solo_lettura=False,
+        "pezzi": PEZZI | {"maxItems": 60}, "caselle": CASELLE | {"maxItems": 60}}, obbligatori=["azione"], solo_lettura=False,
         racconto=lambda a: {"messo": "Segna i pezzi messi", "tolto": "Segna i pezzi tolti",
                             "non_entra": "Cerca il pezzo giusto", "salta": "Rimanda alla fine"}[a["azione"]])
     def montaggio(p, azione, pezzi=None, caselle=None):
@@ -915,10 +917,10 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             annota(p, pezzi=[n] if n else [])
         return " ".join(testo) + anche
 
-    @mcp.strumento("segnala", {
+    @mcp.strumento("segnala", proprieta={
         "pezzi": PEZZI | {"maxItems": 60},
         "testo": {"type": "string", "description": "Una frase corta per l'utente, in italiano semplice."}},
-        ["pezzi", "testo"], solo_lettura=False, racconto=lambda a: f"Indica {_i_pezzi(a['pezzi'])}")
+        obbligatori=["pezzi", "testo"], solo_lettura=False, racconto=lambda a: f"Indica {_i_pezzi(a['pezzi'])}")
     def segnala(p, pezzi, testo):
         """Accende alcuni pezzi sullo schermo dell'utente, così li trova subito sul tavolo e nel puzzle. I pezzi che
         nomini nella risposta finale si accendono già da soli: usa segnala quando sono tanti, o se stai lavorando fuori

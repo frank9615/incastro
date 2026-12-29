@@ -55,15 +55,16 @@ class ServerMCP:
     apri: Callable[[str | None], Any] | None = None
     prima: Callable[[Any, Strumento, dict], None] | None = None
 
-    def strumento(self, nome: str, proprieta: dict | None = None, obbligatori: list[str] | None = None, *,
-                  solo_lettura: bool = True, racconto: Callable[[dict], str] | str = ""):
-        """Registra una funzione come strumento. La sua docstring è la descrizione che legge Claude."""
+    def strumento(self, nome: str, descrizione: str = "", proprieta: dict | None = None,
+                  obbligatori: list[str] | None = None, *, solo_lettura: bool = True,
+                  racconto: Callable[[dict], str] | str = ""):
+        """Registra una funzione come strumento. Senza descrizione, Claude legge la docstring della funzione."""
         schema = {"type": "object", "properties": proprieta or {}, "required": obbligatori or [],
                   "additionalProperties": False}
 
         def registra(funzione):
-            descrizione = " ".join((funzione.__doc__ or nome).split())
-            self.strumenti[nome] = Strumento(nome, descrizione, schema, funzione, solo_lettura, racconto)
+            detto = " ".join((descrizione or funzione.__doc__ or nome).split())
+            self.strumenti[nome] = Strumento(nome, detto, schema, funzione, solo_lettura, racconto)
             return funzione
 
         return registra
@@ -158,11 +159,11 @@ def _sistema(v: Any, schema: dict, dove: str) -> Any:
         if v > schema.get("maximum", v):
             raise ErroreStrumento(f"{nome} arriva al massimo a {schema['maximum']}, non {v}.")
     if tipo == "array":
-        if len(v) < schema.get("minItems", 0):
-            raise ErroreStrumento(f"{nome} deve avere almeno {schema['minItems']} voci, qui sono {len(v)}.")
-        if len(v) > schema.get("maxItems", len(v)):
-            raise ErroreStrumento(f"{nome} può avere al massimo {schema['maxItems']} voci, qui sono {len(v)}: dividi in "
-                                  "più chiamate.")
+        minimo, massimo = schema.get("minItems", 0), schema.get("maxItems", len(v))
+        if not minimo <= len(v) <= massimo:
+            quante = f"da {minimo} a {massimo}" if "maxItems" in schema else f"almeno {minimo}"
+            raise ErroreStrumento(f"{nome} deve avere {quante} voci, qui sono {len(v)}."
+                                  + (" Dividi in più chiamate." if len(v) > massimo else ""))
         v = [_sistema(x, schema.get("items", {}), f"{dove}[{k + 1}]") for k, x in enumerate(v)]
     if tipo == "object" and "properties" in schema:
         voci = schema["properties"]
