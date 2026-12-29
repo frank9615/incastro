@@ -2,50 +2,40 @@
 
 La foto della scatola è storta, ha i loghi sopra e spesso mostra un po' più o un po' meno del puzzle.
 Alcuni pezzi però si riconoscono in un punto solo della figura: le loro posizioni devono cadere su una
-griglia regolare, e questo dice dove cadono davvero le caselle e quante sono.
+griglia regolare, e questo misura quanto è grande una casella, anche se manca metà dei pezzi. Dove la
+griglia comincia e finisce lo dicono i pezzi con un lato dritto.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
 
 from . import confronto as cf
-from .forma import DRITTO, Forma
+from .forma import DRITTO, IGNOTO, Forma
 
 
 @dataclass
 class Allineamento:
+    """Dove cadono le caselle nella figura."""
     angoli: np.ndarray          # (4, 2) nell'immagine: alto-sx, alto-dx, basso-dx, basso-sx
     righe: int
     colonne: int
-    ancore: int                 # pezzi che hanno deciso la griglia
-    errore: float               # scarto mediano dalla griglia, in caselle
-    voto: float                 # quanto la griglia è convincente (confrontabile fra dimensioni diverse)
-    pezzi: list[tuple[int, int, int]] = field(default_factory=list)  # (pezzo, casella, giro) riconosciuti
+    ancore: int                 # pezzi riconosciuti nella figura che cadono sulla griglia
+    quota: float                # che parte sono di quelli riconosciuti: a caso uno su quattro, se è giusta quasi tutti
+    errore: float               # il loro scarto mediano dalla griglia, in caselle
+
+    @property
+    def convince(self) -> bool:
+        return self.ancore >= 10 and self.quota > 0.5
 
 
 def _verso(H: np.ndarray, p: np.ndarray) -> np.ndarray:
     q = np.asarray(p, float) @ H[:, :2].T + H[:, 2]
     return q[..., :2] / q[..., 2:]
-
-
-def allinea(immagine: np.ndarray, angoli: np.ndarray, righe: int, colonne: int, TL: np.ndarray, M: np.ndarray,
-            forme: list[Forma | None], quanti: int = 170) -> Allineamento | None:
-    """Corregge gli angoli della figura con i pezzi più riconoscibili. TL e M: `impronte()`, colori in Lab.
-
-    Primo giro: ogni pezzo si cerca ovunque nella figura. Secondo: attorno alla griglia appena trovata.
-    """
-    prima = _giro(immagine, np.asarray(angoli, float), righe, colonne, TL, M, forme, quanti, largo=True)
-    return prima and _precisa(immagine, prima, TL, M, forme, quanti)
-
-
-def _precisa(immagine, prima: Allineamento, TL, M, forme, quanti: int = 170) -> Allineamento:
-    righe, colonne = prima.righe, prima.colonne
-    dopo = _giro(immagine, prima.angoli, righe, colonne, TL, M, forme, quanti, largo=False)
-    return dopo if dopo is not None and dopo.ancore >= 0.8 * prima.ancore else prima
 
 
 def _regolari(p: np.ndarray, q: np.ndarray, forza: np.ndarray) -> np.ndarray:
@@ -78,102 +68,215 @@ def _trasforma(pos: np.ndarray, intero: np.ndarray) -> tuple[np.ndarray | None, 
     return H, vivi.ravel() > 0
 
 
-def _salto(u: np.ndarray, H: np.ndarray, tipi: list, righe: int, colonne: int, extra: int, largo: int = 4):
-    """Di quante caselle va spostata la griglia: i lati dritti devono finire sul bordo, e solo quelli.
+# --- dove comincia e dove finisce ---------------------------------------------------------------
 
-    `u` è l'energia (pezzi, righe, colonne, giri) sulla griglia provvisoria, più larga di `extra` caselle.
-    Ogni pezzo dice quanto gli costa ciascun salto: la sua casella migliore fra quelle permesse.
+STORTO = 3.0        # quanto pesa un pezzo che smentisce il bordo: due bastano a spostarlo di una fila
+# le più comuni; servono solo a scegliere fra due che tornano uguale
+DI_FABBRICA = {500: {(28, 18), (27, 19), (25, 20)}, 1000: {(36, 28), (38, 27), (37, 27), (40, 25)},
+               1500: {(45, 34), (50, 30)}, 2000: {(48, 42), (50, 40), (53, 38), (54, 37)}}
+
+
+def quante(caselle: np.ndarray, pezzi: int, dichiarati: int | None = None) -> np.ndarray:
+    """Quanto è strano, in nat, un puzzle con tante caselle se si sono trovati tanti pezzi.
+
+    Che qualche pezzo manchi è normale (perso, coperto, tagliato dal bordo di una foto), e può mancarne metà se
+    si è fotografata una parte sola. Che ce ne siano in più no: succede con un pezzo contato due volte.
     """
-    n = len(u)
-    yy, xx = np.mgrid[:righe, :colonne]
-    cella = (yy == 0) + 2 * (xx == colonne - 1) + 4 * (yy == righe - 1) + 8 * (xx == 0)
-    dritti = np.array([[t == DRITTO for t in tt] for tt in tipi])
-    pezzo = sum(dritti[:, [(d + g) % 4 for g in range(4)]] * (1 << d) for d in range(4))
-    permesse = pezzo[:, None, :] == cella.reshape(1, -1, 1)
-    minimo = u.reshape(n, -1).min(1)
-    Hi = np.linalg.inv(H)
-    voti = {}
-    for ty in range(-largo, largo + 1):
-        for tx in range(-largo, largo + 1):
-            q = np.round(_verso(Hi, np.stack([xx - tx, yy - ty], -1).reshape(-1, 2) + 0.5) - 0.5 + extra).astype(int)
-            fuori = ((q < 0) | (q >= [u.shape[2], u.shape[1]])).any(1)
-            q = np.clip(q, 0, [u.shape[2] - 1, u.shape[1] - 1])
-            w = np.where(permesse, u[:, q[:, 1], q[:, 0]], np.inf)
-            w[:, fuori] = np.inf
-            voti[tx, ty] = float(np.minimum(w.reshape(n, -1).min(1) - minimo, 8).sum())
-    return np.array(min(voti, key=voti.get), float)
+    caselle = np.asarray(caselle, float)
+    mancano = 1 - pezzi / caselle
+    pena = np.where(mancano >= 0, np.minimum(mancano / 0.02, 4.0), np.minimum(2 - mancano / 0.005, 9.0))
+    if dichiarati:
+        pena = pena + np.interp(np.abs(caselle / dichiarati - 1), [0.02, 0.06, 0.08], [0.0, 1.0, 2.5])
+    return pena
 
 
-def _giro(immagine, angoli, righe, colonne, TL, M, forme, quanti, largo: bool, bordi: bool = True) -> Allineamento | None:
-    R, extra = cf.R, 2
+def confini(posti: np.ndarray, tipi: np.ndarray, previsti: np.ndarray, pezzi: int, dichiarati: int | None = None,
+            fisse: tuple[int, int] | None = None, largo: int = 4) -> tuple[int, int, int, int]:
+    """La prima e l'ultima colonna, la prima e l'ultima riga: i lati dritti devono finire sul bordo, e solo quelli.
+
+    `posti`: (k, 2) colonna e riga di ogni pezzo, contate da un punto qualsiasi; `tipi`: (k, 4) che lato mostra
+    verso su, destra, giù e sinistra. `previsti`: prima e ultima colonna, prima e ultima riga secondo gli angoli
+    segnati (con la virgola). `fisse`: (colonne, righe) se si sanno già.
+    """
+    costi, dove = [], []
+    for k, (asse, prima, lato) in enumerate(((0, True, 3), (0, False, 1), (1, True, 0), (1, False, 2))):
+        prove = round(float(previsti[k])) + np.arange(-largo, largo + 1)
+        oltre = (posti[:, asse, None] - prove) * (-1 if prima else 1)       # quanto il pezzo sta oltre quella fila
+        dritto, ignoto = tipi[:, lato, None] == DRITTO, tipi[:, lato, None] == IGNOTO
+        c = np.where(oltre > 0, STORTO, np.where(oltre == 0, np.where(dritto, 0, np.where(ignoto, 0.3, STORTO)),
+                                                 np.where(dritto, STORTO, 0)))
+        costi.append(c.sum(0) + 1.5 * np.log1p(((prove - previsti[k]) / 0.5) ** 2))
+        dove.append(prove)
+    x0, x1, y0, y1 = np.meshgrid(*dove, indexing="ij", sparse=True)
+    colonne, righe = x1 - x0 + 1, y1 - y0 + 1
+    buone = (colonne >= 2) & (righe >= 2) if fisse is None else (colonne == fisse[0]) & (righe == fisse[1])
+    totale = sum(c.reshape([-1 if i == k else 1 for i in range(4)]) for k, c in enumerate(costi))
+    totale = totale + quante(np.maximum(colonne, 1) * np.maximum(righe, 1), pezzi, dichiarati)
+    for quanti, note in DI_FABBRICA.items():
+        if dichiarati and abs(dichiarati / quanti - 1) < 0.03:
+            totale = totale + 0.7 * ~np.any([(np.maximum(colonne, righe) == a) & (np.minimum(colonne, righe) == b)
+                                            for a, b in note], axis=0)
+    totale = np.where(buone, totale, np.inf)
+    k = np.unravel_index(int(totale.argmin()), totale.shape)
+    return tuple(int(d[i]) for d, i in zip(dove, k, strict=True)) if np.isfinite(totale[k]) else (
+        0, fisse[0] - 1, 0, fisse[1] - 1)
+
+
+# --- le prove -------------------------------------------------------------------------------------
+
+@dataclass
+class _Passo:
+    """Una prova: i pezzi riconosciuti nella figura e la griglia su cui cadono, a meno di un salto di file intere."""
+    H: np.ndarray           # dalla griglia di prova a quella trovata
+    posti: np.ndarray       # (k, 2) colonna e riga di ogni pezzo riconosciuto
+    chi: np.ndarray         # (k,) che pezzo è
+    giro: np.ndarray        # (k,) che lato ha in alto
+    vivi: np.ndarray        # (k,) chi cade davvero su una casella
+    errore: float
+    angoli: np.ndarray      # la griglia di prova
+    righe: int
+    colonne: int
+
+    @property
+    def quota(self) -> float:
+        return float(self.vivi.mean())
+
+    @property
+    def voto(self) -> float:
+        return float(self.vivi.sum()) * self.quota
+
+    @property
+    def misura(self) -> tuple[int, int]:
+        """Quante colonne e quante righe stanno nella figura segnata, contate da una casella all'altra."""
+        c, r = self.colonne, self.righe
+        a, b = misure(_verso(self.H, np.array([[0, 0], [c, 0], [c, r], [0, r]], float)))
+        return max(2, round(a)), max(2, round(b))
+
+
+class _Riconosci:
+    """I pezzi cercati nella figura. Colori e pezzi da guardare non cambiano da una griglia di prova all'altra."""
+
+    EXTRA = 3       # caselle in più tutto attorno: gli angoli segnati a mano possono stare troppo in dentro
+
+    def __init__(self, immagine: np.ndarray, angoli: np.ndarray, TL: np.ndarray, M: np.ndarray, forme: list[Forma | None]):
+        self.immagine, self.angoli, self.TL, self.M = immagine, angoli, TL, M
+        a, b = misure(angoli)
+        dim = max(4, round(28 * np.sqrt(b / a))), max(4, round(28 * np.sqrt(a / b)))
+        FL = cf.in_lab(cf.raddrizza(immagine, angoli, *dim).bgr)
+        self.W = cf.colori_iniziali(TL, M, FL, np.ones(FL.shape[:2], np.float32))
+        self.disegno = cf.disegno(cf.cambia_colori(TL[:, :1], self.W), M)
+        self.tipi = np.array([f.tipi if f is not None else (IGNOTO,) * 4 for f in forme])
+        buoni = np.array([f is not None and f.qualita > 0.3 for f in forme]) & (M[:, 0].sum((1, 2)) > 100)
+        self.ordine = np.argsort(-np.where(buoni, self.disegno, -1))[:int(buoni.sum())]     # dai più disegnati
+
+    def prova(self, angoli: np.ndarray, righe: int, colonne: int, quanti: int, bordi: int = 0,
+              largo: bool = True) -> _Passo | None:
+        """Cerca i `quanti` pezzi più riconoscibili (e fino a `bordi` pezzi di bordo) su questa griglia."""
+        R, extra = cf.R, self.EXTRA
+        base = np.array([[0, 0], [colonne, 0], [colonne, righe], [0, righe]], np.float32)
+        H0 = cv2.getPerspectiveTransform(base, np.asarray(angoli, np.float32))     # caselle -> immagine
+        larga = _verso(H0, base + np.array([[-extra, -extra], [extra, -extra], [extra, extra], [-extra, extra]]))
+        FL = cf.in_lab(cf.raddrizza(self.immagine, larga, righe + 2 * extra, colonne + 2 * extra).bgr)
+        resto = self.ordine[quanti:]
+        scelti = np.concatenate([self.ordine[:quanti], resto[(self.tipi[resto] == DRITTO).any(1)][:bordi]])
+        if len(scelti) < 8:
+            return None
+        TC = cf.cambia_pezzi(self.TL[scelti], self.W)
+        # con gli angoli segnati a mano la casella può essere spostata di mezza; dopo, di poco
+        sposta = range(-6, 6, 2) if largo else range(-2, 3)
+        c0 = colonne + 2 * extra
+        d, quale = cf.distanze(cf.dimezza(TC), cf.dimezza(self.M[scelti]), cf.dimezza(FL), righe + 2 * extra, c0,
+                               sposta, cf.KAPPA, R // 2)
+        n = len(scelti)
+        u = (d / (cf.S0 + cf.B0 * self.disegno[scelti])[:, None, None]).reshape(n, -1)
+        k = u.argmin(1)
+        cas, giro = np.divmod(k, 4)
+        r, c = np.divmod(cas, c0)
+        sy, sx = np.divmod(quale.reshape(n, -1)[np.arange(n), k], len(sposta))
+        # posizione della casella del pezzo sulla griglia di prova (in caselle)
+        v = np.array(sposta) * 2 / R
+        pos = np.stack([c + v[sx], r + v[sy]], 1) - extra
+        # quanto la prima scelta batte la migliore altrove
+        rr, cc = np.divmod(np.arange(u.shape[1]) // 4, c0)
+        lontano = (np.abs(rr[None] - r[:, None]) > 1) | (np.abs(cc[None] - c[:, None]) > 1) | \
+                  (np.arange(u.shape[1])[None] % 4 != giro[:, None])
+        netto = np.where(lontano, u, np.inf).min(1) - u[np.arange(n), k]
+        ok = netto > 4
+        if ok.sum() < 6:
+            return None
+        pos, forza = pos[ok], np.minimum(netto[ok], 15)
+        piano = np.stack([_regolari(pos[:, 0], pos[:, 1], forza), _regolari(pos[:, 1], pos[:, 0], forza)], 1) \
+            if largo else pos
+        intero = np.round(piano)
+        H, vivi = _trasforma(pos, intero)
+        for _ in range(5):      # chi era lontano dal centro può essere stato arrotondato alla casella accanto
+            if H is None:
+                return None
+            nuovo = np.round(_verso(H, pos + 0.5) - 0.5)
+            if (nuovo == intero).all():
+                break
+            intero = nuovo
+            H, vivi = _trasforma(pos, intero)
+        if H is None or vivi.sum() < 6:
+            return None
+        e = np.hypot(*(_verso(H, pos[vivi] + 0.5) - intero[vivi] - 0.5).T)
+        return _Passo(H, intero.astype(int), scelti[ok], giro[ok], vivi, float(np.median(e)), np.asarray(angoli, float),
+                      righe, colonne)
+
+    def allinea(self, p: _Passo, pezzi: int, dichiarati: int | None = None, fisse: tuple[int, int] | None = None
+                ) -> Allineamento:
+        """Dalla griglia trovata a quella intera: dove comincia e dove finisce."""
+        H0 = cv2.getPerspectiveTransform(np.array([[0, 0], [p.colonne, 0], [p.colonne, p.righe], [0, p.righe]], np.float32),
+                                         p.angoli.astype(np.float32))
+        s = _verso(p.H, _verso(np.linalg.inv(H0), self.angoli))     # gli angoli segnati a mano, sulla griglia trovata
+        previsti = np.array([s[[0, 3], 0].mean(), s[[1, 2], 0].mean() - 1, s[[0, 1], 1].mean(), s[[2, 3], 1].mean() - 1])
+        lati = np.take_along_axis(self.tipi[p.chi], (np.arange(4) + p.giro[:, None]) % 4, 1)
+        x0, x1, y0, y1 = confini(p.posti[p.vivi], lati[p.vivi], previsti, pezzi, dichiarati, fisse)
+        fuori = np.array([[x0, y0], [x1 + 1, y0], [x1 + 1, y1 + 1], [x0, y1 + 1]], float)
+        return Allineamento(_verso(H0, _verso(np.linalg.inv(p.H), fuori)), y1 - y0 + 1, x1 - x0 + 1, int(p.vivi.sum()),
+                            p.quota, p.errore)
+
+
+def trova_griglia(immagine: np.ndarray, angoli: np.ndarray, prove: list[tuple[int, int]], TL: np.ndarray, M: np.ndarray,
+                  forme: list[Forma | None], pezzi: int, dichiarati: int | None = None,
+                  fisse: tuple[int, int] | None = None, avanza: Callable[[float], None] | None = None
+                  ) -> Allineamento | None:
+    """Quante colonne e quante righe ha la figura, e dove cadono di preciso.
+
+    `prove`: griglie (colonne, righe) da cui partire, dalla più plausibile. Una prova vicina a quella vera, anche
+    sbagliata di due file, misura già quanto è larga una casella: la griglia si conta, non si indovina.
+    """
+    angoli = np.asarray(angoli, float)
+    r = _Riconosci(immagine, angoli, TL, M, forme)
+    meglio: _Passo | None = None
+    for k, (c, g) in enumerate(prove):
+        p = r.prova(angoli, g, c, 90)
+        for _ in range(2):      # la misura si affina ripartendo da lì
+            if p is None or p.quota < 0.3 or p.misura == (p.colonne, p.righe):
+                break
+            q = r.prova(angoli, p.misura[1], p.misura[0], 90)
+            if q is None or q.voto < p.voto:
+                break
+            p = q
+        if p is not None and (meglio is None or p.voto > meglio.voto):
+            meglio = p
+        if avanza:
+            avanza((k + 1) / (len(prove) + 2))
+        if meglio is not None and meglio.quota > 0.6 and meglio.vivi.sum() >= 12:
+            break
+    if meglio is None:
+        return None
+    # con più pezzi, e quelli di bordo: dove comincia e dove finisce
+    esito = r.allinea(meglio, pezzi, dichiarati, fisse)
+    p = r.prova(esito.angoli, esito.righe, esito.colonne, 170, 170, largo=False)
+    return esito if p is None or p.voto < 0.8 * meglio.voto else r.allinea(p, pezzi, dichiarati, fisse)
+
+
+def sposta(angoli: np.ndarray, righe: int, colonne: int, x0: int, x1: int, y0: int, y1: int) -> np.ndarray:
+    """Gli angoli della stessa griglia fatta andare dalla colonna x0 alla x1 e dalla riga y0 alla y1."""
     base = np.array([[0, 0], [colonne, 0], [colonne, righe], [0, righe]], np.float32)
-    H0 = cv2.getPerspectiveTransform(base, np.asarray(angoli, np.float32))     # caselle -> immagine
-    larga = _verso(H0, base + np.array([[-extra, -extra], [extra, -extra], [extra, extra], [-extra, extra]]))
-    fig = cf.raddrizza(immagine, larga, righe + 2 * extra, colonne + 2 * extra)
-    FL = cf.in_lab(fig.bgr)
-    m = slice(cf.BORDO + R * extra, -cf.BORDO - R * extra)
-    W = cf.colori_iniziali(TL, M, FL[m, m], np.ones(FL[m, m].shape[:2], np.float32))
-    TC = cf.cambia_colori(TL, W)
-    # i pezzi più disegnati dicono il passo della griglia, quelli di bordo dove comincia
-    var = cf.disegno(TC, M)
-    buoni = np.array([f is not None and f.qualita > 0.3 for f in forme]) & (M[:, 0].sum((1, 2)) > 100)
-    bordo = np.array([f is not None and f.n_dritti > 0 for f in forme])
-    ordine = np.argsort(-np.where(buoni, var, -1))[:int(buoni.sum())]
-    scelti = np.concatenate([ordine[:quanti], [p for p in ordine[quanti:] if bordo[p]][:quanti] if bordi else []])
-    scelti = scelti.astype(int)
-    if len(scelti) < 8:
-        return None
-    sposta = range(-6, 6, 2) if largo else range(-3, 4)
-    c0 = colonne + 2 * extra
-    d, quale = cf.distanze(cf.dimezza(TC[scelti]), cf.dimezza(M[scelti]), cf.dimezza(FL), righe + 2 * extra, c0,
-                           sposta, cf.KAPPA, R // 2)
-    n = len(scelti)
-    u = (d / (cf.S0 + cf.B0 * var[scelti])[:, None, None]).reshape(n, -1)
-    k = u.argmin(1)
-    cas, giro = np.divmod(k, 4)
-    r, c = np.divmod(cas, c0)
-    sy, sx = np.divmod(quale.reshape(n, -1)[np.arange(n), k], len(sposta))
-    # posizione della casella del pezzo sulla griglia provvisoria (in caselle)
-    v = np.array(sposta) * 2 / R
-    pos = np.stack([c + v[sx], r + v[sy]], 1) - extra
-    # quanto la prima scelta batte la migliore altrove
-    rr, cc = np.divmod(np.arange(u.shape[1]) // 4, c0)
-    lontano = (np.abs(rr[None] - r[:, None]) > 1) | (np.abs(cc[None] - c[:, None]) > 1) | \
-              (np.arange(u.shape[1])[None] % 4 != giro[:, None])
-    netto = np.where(lontano, u, np.inf).min(1) - u[np.arange(n), k]
-    ok = netto > 4
-    if ok.sum() < 6:
-        return None
-    pos, giro, chi, forza = pos[ok], giro[ok], scelti[ok], np.minimum(netto[ok], 15)
-    piano = np.stack([_regolari(pos[:, 0], pos[:, 1], forza), _regolari(pos[:, 1], pos[:, 0], forza)], 1) \
-        if largo else pos
-    intero = np.round(piano)
-    # finché non si sa dove comincia, la griglia trovata vale a meno di un salto di caselle intere
-    H, vivi = _trasforma(pos, intero)
-    if H is None:
-        return None
-    if bordi:
-        intero += _salto(u.reshape(n, righe + 2 * extra, c0, 4), H, [forme[p].tipi for p in scelti], righe, colonne,
-                         extra)
-    dentro = ((intero >= 0) & (intero < [colonne, righe])).all(1)
-    if dentro.sum() < 6:
-        return None
-    pos, intero, giro, chi, forza = pos[dentro], intero[dentro], giro[dentro], chi[dentro], forza[dentro]
-    H, vivi = _trasforma(pos, intero)
-    if H is None:
-        return None
-    e = np.hypot(*(_verso(H, pos[vivi] + 0.5) - intero[vivi] - 0.5).T)
-    nuovi = _verso(H0, _verso(np.linalg.inv(H), base))
-    casella = (intero[:, 1] * colonne + intero[:, 0]).astype(int)
-    trovati = [(int(p), int(c), int(g)) for p, c, g, v in zip(chi, casella, giro, vivi, strict=True) if v]
-    return Allineamento(nuovi, righe, colonne, int(vivi.sum()), float(np.median(e)),
-                        float(forza[vivi].sum() * (1 - np.median(e) / 0.25)), trovati)
-
-
-def sposta(angoli: np.ndarray, righe: int, colonne: int, dx: int, dy: int) -> np.ndarray:
-    """Gli angoli della stessa griglia fatta partire (dx, dy) caselle più in là."""
-    base = np.array([[0, 0], [colonne, 0], [colonne, righe], [0, righe]], np.float32)
-    return _verso(cv2.getPerspectiveTransform(base, np.asarray(angoli, np.float32)), base + (dx, dy))
+    return _verso(cv2.getPerspectiveTransform(base, np.asarray(angoli, np.float32)),
+                  np.array([[x0, y0], [x1 + 1, y0], [x1 + 1, y1 + 1], [x0, y1 + 1]], float))
 
 
 def riallinea(TC: np.ndarray, M: np.ndarray, FL: np.ndarray, angoli: np.ndarray, righe: int, colonne: int,
@@ -220,41 +323,9 @@ def riallinea(TC: np.ndarray, M: np.ndarray, FL: np.ndarray, angoli: np.ndarray,
     return _verso(H0, _verso(H, base))
 
 
-def _misure(angoli: np.ndarray) -> np.ndarray:
+def misure(angoli: np.ndarray) -> np.ndarray:
     lati = np.hypot(*(np.roll(angoli, -1, 0) - angoli).T)
     return np.array([(lati[0] + lati[2]) / 2, (lati[1] + lati[3]) / 2])
-
-
-def scegli_griglia(immagine: np.ndarray, angoli: np.ndarray, candidate: list[tuple[int, int, float]],
-                   TL: np.ndarray, M: np.ndarray, forme: list[Forma | None], avanza=None) -> Allineamento | None:
-    """Quale griglia (colonne, righe, penalità) ha la figura, e dove sta di preciso.
-
-    Una prova svelta con una griglia qualsiasi vicina a quella vera misura già quanto è larga una casella:
-    larghezza e altezza della figura divise per quella dicono quante colonne e quante righe sono.
-    """
-    angoli = np.asarray(angoli, float)
-    voti = {(c, r): -8.0 * pena for c, r, pena in candidate}
-    if len(candidate) > 1:
-        for k, (c, r, _) in enumerate(candidate):
-            a = _giro(immagine, angoli, r, c, TL, M, forme, 90, largo=True, bordi=False)
-            if a is not None:
-                conto = np.array([c, r]) * _misure(angoli) / _misure(a.angoli)
-                for c2, r2, _ in candidate:
-                    e = np.log(np.array([c2, r2]) / conto) / 0.03
-                    voti[c2, r2] += a.voto * float(np.exp(-0.5 * (e ** 2).sum()))
-            if avanza:
-                avanza((k + 1) / (len(candidate) + 2))
-            primi = sorted(voti.values(), reverse=True)
-            if primi[0] > 300 and primi[0] > 2.5 * primi[1]:
-                break
-    esiti = []
-    for c, r in sorted(voti, key=voti.get, reverse=True)[:2]:
-        if not esiti or voti[c, r] > 0.6 * max(voti.values()):
-            a = allinea(immagine, angoli, r, c, TL, M, forme)
-            if a is not None:
-                a.voto += voti[c, r]
-                esiti.append(a)
-    return max(esiti, key=lambda a: a.voto, default=None)
 
 
 def raddrizzata(immagine: np.ndarray, angoli: np.ndarray, righe: int, colonne: int, massimo: int = 2400) -> np.ndarray:

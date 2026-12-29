@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from .aiutante import Aiutante
 
 VERSIONE = "1"
-BILICO = 15.0           # sotto questi punti il calcolo non sa scegliere: tre volte il margine di un «probabile»
+BILICO = 9.0           # sotto questi punti il calcolo non sa scegliere: tre volte il margine di un «probabile»
 CONFRONTI, FOGLIO = 12, 24                      # caselle in un confronto, pezzi in un foglio
 NOMI = {VUOTA: "vuota", DUBBIO: "dubbio", PROBABILE: "probabile", SICURO: "sicuro"}
 LATI = ("su", "destra", "giù", "sinistra")
@@ -137,10 +137,7 @@ class Occhi:
         self.r, self.ind, self.m, self.U = c.raccolta, c.indizi, c.montato, c.U
         m = self.m
         self.sol = so.Solutore(m.righe, m.colonne, self.ind.tipi, self.ind.S, self.U)
-        self.tutti = np.stack([self.sol.costi_casella(k, m.pezzo, m.giro).min(1) for k in range(self.sol.N)])
         pieno = np.nonzero(m.pezzo >= 0)[0]
-        self.propri = np.zeros(self.sol.N, np.float32)
-        self.propri[pieno] = self.tutti[pieno, m.pezzo[pieno]]
         self.dove = np.full(self.sol.P, -1)
         self.dove[m.pezzo[pieno]] = pieno
         self.rovinati = {a["pezzo"] for a in self.r.avvisi}
@@ -166,18 +163,7 @@ class Occhi:
 
     def perdite(self, c: int) -> np.ndarray:
         """Per ogni pezzo: di quanto peggiora il conto di tutto il puzzle mettendolo qui, e chi c'era al posto suo."""
-        p, altrove = self.m.pezzo[c], self.dove >= 0
-        t = self.tutti[c] - self.propri[c]
-        if p < 0:
-            t[altrove] += so.CASELLA_VUOTA - self.propri[self.dove[altrove]]
-            return t
-        t[altrove] += self.tutti[self.dove[altrove], p] - self.propri[self.dove[altrove]]
-        t[p] = 0.0
-        for v in self.sol.vicini[c]:
-            if v >= 0 and self.m.pezzo[v] >= 0:     # due caselle che si toccano: il conto va fatto insieme
-                q = self.m.pezzo[v]
-                t[q] = max(t[q], self.sol._scambio(c, int(v), self.m))
-        return t
+        return self.sol.perdite(c, self.m.pezzo, self.m.giro)
 
     def incastri(self, c: int, p: int, g: int) -> tuple[list[str], int, int]:
         """I quattro lati a parole, quanti non combaciano, e quanti di questi li spiega una foto venuta
@@ -199,7 +185,7 @@ class Occhi:
             if IGNOTO in (mio, suo):
                 parole.append(f"{lato} non si vede nella foto")
                 continue
-            if costo < 6:
+            if costo < -3:
                 parole.append(f"{lato} bene")
                 continue
             if mio == suo:
@@ -209,9 +195,9 @@ class Occhi:
             rovinati = [f"il {x + 1}" for x in (p, q) if x in self.rovinati]
             if rovinati:
                 perche += f", ma nella foto {' e '.join(rovinati)} {'è venuto' if len(rovinati) == 1 else 'sono venuti'} male"
-            parole.append(f"{lato} {'NO' if costo >= 12 else 'così così'} ({perche})")
-            rotti += costo >= 12
-            spiegati += costo >= 12 and bool(rovinati)
+            parole.append(f"{lato} {'NO' if costo >= 1 else 'così così'} ({perche})")
+            rotti += costo >= 1
+            spiegati += costo >= 1 and bool(rovinati)
         return parole, rotti, spiegati
 
     def gravita(self, c: int) -> float:
@@ -219,7 +205,7 @@ class Occhi:
         p, g = int(self.m.pezzo[c]), int(self.m.giro[c])
         _, rotti, spiegati = self.incastri(c, p, g)
         return (1.2 * min(float(self.U[c, p, g]), 20.0) + 5.0 * (rotti - spiegati) + 1.5 * spiegati
-                + 2.0 * max(0.0, 12.0 - float(self.m.margine[c])))
+                + 4.0 * max(0.0, 6.0 - float(self.m.margine[c])))
 
     def descrivi(self, c: int, p: int, g: int) -> str:
         u = float(self.U[c, p, g])
@@ -760,8 +746,8 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
     def elenco_dubbi(p, quanti=60):
         """Le caselle di cui il calcolo non è convinto, dalla più sospetta. Per ognuna: il pezzo che c'è, se somiglia
         alla figura, come combaciano i quattro lati, e il miglior sostituto coi punti. I punti dicono di quanto
-        peggiora il conto di tutto il puzzle scambiandoli: negativi, il sostituto è migliore; fino a 5, quasi pari;
-        oltre 15, il calcolo lo esclude. Due caselle che si indicano a vicenda come sostituto possono essere scambiate
+        peggiora il conto di tutto il puzzle scambiandoli: negativi, il sostituto è migliore; fino a 3, quasi pari;
+        oltre 9, il calcolo lo esclude. Due caselle che si indicano a vicenda come sostituto possono essere scambiate
         fra loro."""
         risolto(p)
         return racconta_dubbi(p, motore, quanti)
@@ -852,7 +838,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             if cera not in (-1, n):
                 frase += f" al posto del {cera + 1}, che " + (f"passa in {o.nome(int(da[0]))}" if len(da) else "resta fuori")
             peggio = float(o.perdite(c)[n]) if o.m.pezzo[c] == cera else 0.0
-            if peggio > 25:
+            if peggio > 15:
                 frase += f" (attenzione: per il calcolo peggiora di {peggio:.0f} punti, riguardalo con candidati)"
             fatte.append(frase)
             annota(p, f"Spostato il pezzo {n + 1} in {_a_voce(o.nome(c))}", pezzi=[n + 1])
