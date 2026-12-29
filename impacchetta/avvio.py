@@ -24,6 +24,7 @@ def _figlio(n: int) -> tuple[int, int]:
 def controlla(esito: str) -> bool:
     """`Incastro.exe --controlla esito.txt`: prova il pacchetto senza finestre, per chi lo costruisce."""
     import io
+    import re
     import tempfile
     import traceback
     from importlib import import_module, metadata
@@ -68,20 +69,31 @@ def controlla(esito: str) -> bool:
             foglio.c.save()
             return f"PDF di {(Path(c) / 'prova.pdf').stat().st_size} byte"
 
-    dati = Path(import_module("incastro").__file__).parent
+    dati = Path(import_module("incastro").__file__).resolve().parent
 
     def pagine():
-        manca = [n for n in ("index.html", "stile.css", "nucleo.js", "icona.svg", "icona.png",
-                             "caratteri/rubik.woff2") if not (dati / "web" / n).exists()]
-        assert not manca, f"mancano {manca}"
-        return f"{sum(f.is_file() for f in (dati / 'web').rglob('*'))} file"
+        # basta un file nominato e non preso, e la finestra resta vuota
+        nominati, quanti = set(), 0
+        for f in (dati / "web").rglob("*.*"):
+            quanti += 1
+            if f.suffix in (".html", ".js", ".css"):
+                testo = f.read_text(encoding="utf-8")
+                nominati |= {dati / n for n in re.findall(r"""["']/(web/[^"'$]+)["']""", testo)}
+                nominati |= {(f.parent / n).resolve() for n in re.findall(
+                    r"""(?:from |import\(|url\()["'](\.[^"'$]+|[\w/-]+\.\w+)["']""", testo)}
+        manca = sorted(str(n.relative_to(dati)) for n in nominati if not n.exists())
+        assert nominati and not manca, f"mancano {manca}"
+        return f"{quanti} file, {len(nominati)} nominati da altri e tutti presenti"
 
     def esempio():
         if not (dati / "esempio").is_dir():
             return "non c'è"
-        foto = len(list((dati / "esempio").glob("foto_*.jpg")))
+        from incastro.raccolta import analizza_foto
+        foto = sorted((dati / "esempio").glob("foto_*.jpg"))
         assert foto and all((dati / "esempio" / n).exists() for n in ("figura.jpg", "esempio.json")), "è a metà"
-        return f"figura e {foto} foto"
+        pezzi = len(analizza_foto(foto[0]).trovati)
+        assert pezzi > 20, f"{pezzi} pezzi trovati nella prima foto"
+        return f"figura e {len(foto)} foto, {pezzi} pezzi trovati nella prima"
 
     prova("versione", lambda: metadata.version("incastro"))
     prova("processi", processi)

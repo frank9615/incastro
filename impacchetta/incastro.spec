@@ -11,8 +11,12 @@ RADICE = Path(SPECPATH).parent
 ICONE = RADICE / "impacchetta" / "icona"
 VERSIONE = tomllib.loads((RADICE / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
-# l'esempio può mancare: l'app lo dice e va avanti; senza le altre due la costruzione si deve fermare
-CARTELLE = ["web", "caratteri"] + ["esempio"] * (RADICE / "incastro" / "esempio").is_dir()
+
+
+def dati():
+    """Tutto quello che accanto ai moduli non è codice: pagine, caratteri, esempio e quello che verrà."""
+    return [(str(f), str(f.parent.relative_to(RADICE))) for f in (RADICE / "incastro").rglob("*")
+            if f.is_file() and f.suffix not in (".py", ".pyc") and not f.name.startswith(".")]
 
 
 def licenze():
@@ -38,7 +42,7 @@ def licenze():
 a = Analysis(
     [str(RADICE / "impacchetta" / "avvio.py")],
     pathex=[str(RADICE)],
-    datas=[(str(RADICE / "incastro" / c), f"incastro/{c}") for c in CARTELLE] + copy_metadata("incastro") + licenze(),
+    datas=dati() + copy_metadata("incastro") + licenze(),
     # strumenti di sviluppo, e pezzi che le librerie nominano ma qui non servono
     excludes=["tkinter", "PIL.ImageTk", "matplotlib", "IPython", "pytest", "_pytest", "pygments", "setuptools",
               "PyInstaller", "httpx", "httpcore", "certifi", "reportlab.graphics", "reportlab.platypus"],
