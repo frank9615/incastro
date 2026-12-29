@@ -9,7 +9,6 @@ import time
 import numpy as np
 
 from incastro import lavoro
-from incastro import riferimento as rf
 from incastro import solutore as so
 from incastro import soluzione as sl
 from incastro.raccolta import raccogli
@@ -53,9 +52,8 @@ def main():
         rng = np.random.default_rng(o.seme)
         angoli = angoli + rng.uniform(-1, 1, (4, 2)) * o.angoli * np.hypot(*(angoli[2] - angoli[0]))
     if o.scegli or o.angoli:
-        cand = sl.griglie(ind, angoli, 1000) if o.scegli else [(col, righe, 0.0)]
-        tr = rf.scegli_griglia(immagine, angoli, cand, ind.T, ind.M, ind.forme)
-        tappa(f"griglia {tr.colonne}x{tr.righe} (vera {col}x{righe}) fra {[c[:2] for c in cand]}, voto {tr.voto:.0f}")
+        tr = sl.trova_griglia(ind, immagine, angoli, 1000, *(() if o.scegli else (righe, col)))
+        tappa(f"griglia {tr.colonne}x{tr.righe} (vera {col}x{righe}), {tr.ancore} pezzi riconosciuti")
         angoli = tr.angoli
         if (tr.righe, tr.colonne) != (righe, col):
             print("GRIGLIA SBAGLIATA")

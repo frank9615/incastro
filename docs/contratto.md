@@ -15,7 +15,9 @@ Chi la usa parla italiano, non è un tecnico e ha davanti un tavolo con mille pe
 - **Tocca solo i file assegnati a te.** Se per il tuo lavoro serve una modifica altrove, falla solo se è
   piccola e ovvia (un baco), e scrivila nel resoconto; se è grossa, chiedila nel resoconto.
 - **Prove pesanti a turno.** Tutto ciò che apre foto, lancia processi o usa più di 1 GB passa da
-  `.venv/Scripts/python.exe -m prove.turno python -m ...`: aspetta il suo turno e la memoria libera.
+  `.venv/Scripts/python.exe -m prove.turno python -m ...`, anche i server veri che risolvono e gli script di passaggio:
+  una prova alla volta su tutto il computer, con un tetto a processore e memoria. Mai più prove insieme, mai fuori da lì:
+  il 29/12/2026 così si è bloccato il computer.
   Il computer è quello di lavoro dell'utente: VS Code non deve mai bloccarsi. Mai chiudere processi che
   non hai lanciato tu, mai `taskkill` per nome.
 - File temporanei solo in `C:\Users\fra\AppData\Local\Temp\claude\s\377019166603\scratchpad\<tuo nome>\`.
@@ -288,7 +290,7 @@ di qualche anno fa.
 
 - `aspetto` si chiede per tutte le sagome dopo `forme`, `aspetto` e `ridisegna`, mai mentre ci si muove. I colori
   sono quelli del CSS, anche `var(--segno)`. `testo` prende il posto di quello della sagoma, `false` lo toglie.
-  `sopra` disegna quella sagoma per ultima.
+  `sopra` disegna quella sagoma dopo le altre; i numeri restano sopra a tutto.
 - `spessore` è in punti di pagina e non cambia ingrandendo. Solo quando i pezzi sono molto piccoli (meno di 22 punti
   di lato) i contorni si assottigliano, perché li coprirebbero: quelli con `sopra` restano interi.
 - `inquadra`, `velo` e `maschera` si possono chiamare anche prima di `forme`. L'inquadratura chiesta resta vera se la

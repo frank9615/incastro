@@ -42,9 +42,18 @@ function Aspetta-Chiuso {
     }
 }
 
-function Cancella([string]$che) {
-    if (Test-Path -LiteralPath $che) { Remove-Item -LiteralPath $che -Recurse -Force }
+function Insisti([scriptblock]$cosa) {
+    # la finestra appena chiusa, o l'antivirus, può tenere un file ancora per un attimo
+    for ($volta = 1; ; $volta++) {
+        try { & $cosa; return } catch { if ($volta -ge 20) { throw } else { Start-Sleep -Milliseconds 500 } }
+    }
 }
+
+function Cancella([string]$che) {
+    Insisti { if (Test-Path -LiteralPath $che) { Remove-Item -LiteralPath $che -Recurse -Force } }
+}
+
+function Sposta([string]$da, [string]$a) { Insisti { [IO.Directory]::Move($da, $a) } }
 
 if ($Togli) {
     Set-Location -LiteralPath $env:TEMP      # una cartella in cui si sta lavorando non si può cancellare
@@ -66,7 +75,7 @@ if ($Togli) {
     Aspetta-Chiuso
     Cancella $sulDesktop
     Cancella $nelMenu
-    Cancella $cartella
+    '', '.nuovo', '.vecchio' | ForEach-Object { Cancella "$cartella$_" }
     if ($anchePuzzle) { Cancella $dati }
     else { 'finestra', 'arrivi', 'in-corso.json', 'incastro.log', 'incastro.log.1' | ForEach-Object { Cancella "$dati\$_" } }
     Cancella $registro
@@ -80,7 +89,7 @@ if (-not (Test-Path -LiteralPath "$sorgente\Incastro.exe")) {
 }
 Aspetta-Chiuso
 Write-Host 'Installo Incastro, ci vuole meno di un minuto...'
-$aggiorna = Test-Path $registro
+$aggiorna = Test-Path -LiteralPath $exe
 foreach ($c in $programmi, $scrivania, $menu) { [void](New-Item $c -ItemType Directory -Force) }
 
 # prima la copia intera di fianco, poi lo scambio: se si ferma a metà il programma di prima funziona ancora
@@ -89,10 +98,12 @@ Copy-Item -LiteralPath $sorgente "$cartella.nuovo" -Recurse
 Copy-Item -LiteralPath $PSCommandPath "$cartella.nuovo\installa.ps1"
 Get-ChildItem -LiteralPath "$cartella.nuovo" -Recurse -File | Unblock-File
 Cancella "$cartella.vecchio"
-if (Test-Path -LiteralPath $cartella) { [IO.Directory]::Move($cartella, "$cartella.vecchio") }
-try { [IO.Directory]::Move("$cartella.nuovo", $cartella) }
-catch {
-    if (Test-Path -LiteralPath "$cartella.vecchio") { [IO.Directory]::Move("$cartella.vecchio", $cartella) }
+try {
+    if (Test-Path -LiteralPath $cartella) { Sposta $cartella "$cartella.vecchio" }
+    Sposta "$cartella.nuovo" $cartella
+} catch {
+    if (Test-Path -LiteralPath "$cartella.vecchio") { Sposta "$cartella.vecchio" $cartella }
+    Cancella "$cartella.nuovo"
     throw
 }
 Cancella "$cartella.vecchio"

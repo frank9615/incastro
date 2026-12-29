@@ -186,7 +186,7 @@ def indizi_veri(immagine: np.ndarray, righe: int, colonne: int, seme: int = 0, p
         forme.append(fo.Forma(contorno, angoli, np.roll(t.tipi[c], -primo), np.hypot(*(np.roll(angoli, -1, 0) - angoli).T),
                               np.zeros((4, fo.PUNTI_LATO, 2)), 1.0, float(px)))
     T, M = cf.impronte(ritagli, forme)
-    return so.Indizi(forme, float(px), cf.in_lab(T), M, np.zeros((1, 1), np.float32))
+    return so.Indizi(forme, float(px), cf.in_lab(T), M, None, None)
 
 
 def chi_e(finto: fi.Finto, r, foto: list[int] | None = None) -> np.ndarray:

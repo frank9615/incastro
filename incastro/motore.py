@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import disegni, lavoro, raccolta, soluzione, tavolo
-from . import riferimento as rf
 from .progetto import Archivio, FotoIllegibile, Puzzle, butta, leggi_dati, scrivi_dati, scrivi_json
 from .raccolta import Foto, Raccolta, analizza_foto, raccogli
 from .soluzione import DUBBIO, PROBABILE, SICURO, Indizi, Montato
@@ -109,15 +108,20 @@ class Motore:
         self.chiedi(puzzle, SOLUZIONE)
 
     def ferma(self, puzzle: Puzzle, solo: str | None = None) -> None:
-        """Ferma i lavori di questo puzzle, o solo quelli di un tipo."""
+        """Ferma i lavori di questo puzzle, o solo quelli di un tipo. Si vede subito, anche se il conto in corso ci
+        mette ancora qualche secondo ad accorgersene."""
         with self._cambio:
             via = [k for k in self._attesa if k[0] == puzzle.id and solo in (None, k[1])]
             for k in via:
                 del self._attesa[k]
-            if self._corrente and self._corrente[0] == puzzle.id and solo in (None, self._corrente[1]):
+            al_lavoro = self._corrente and self._corrente[0] == puzzle.id and solo in (None, self._corrente[1])
+            if al_lavoro:
                 self._annulla.set()
+                via.append(self._corrente)
         for _, tipo in via:
             self._fermato(puzzle, tipo)
+        if al_lavoro and self.lavori.pop(puzzle.id, None):
+            self.evento("lavoro", {"puzzle": puzzle.id, "lavoro": None})
 
     def occupato(self, puzzle: Puzzle) -> bool:
         with self._cambio:
@@ -353,7 +357,13 @@ class Motore:
         with c.blocco:
             f = puzzle.file(f"{nome}.pkl")
             if getattr(c, nome) is None and f.exists():
-                setattr(c, nome, leggi_dati(f))
+                try:
+                    setattr(c, nome, leggi_dati(f))
+                except KeyError:        # misurati da una versione vecchia dell'app: si rifanno dai pezzi
+                    if nome != "indizi":
+                        raise
+                    c.indizi = self._indizi(puzzle, leggi_dati(puzzle.file("raccolta.pkl")), lambda testo, quota: None)
+                    scrivi_dati(f, c.indizi)
             return getattr(c, nome)
 
     def leggi(self, puzzle: Puzzle, nome: str) -> Raccolta | Indizi | Montato | None:
@@ -370,6 +380,8 @@ class Motore:
             if c.U is None and c.montato is not None and f.exists():
                 U = leggi_dati(f)
                 c.U = U.astype(np.float32) if len(U) == len(c.montato.pezzo) else None
+            if c.indizi is not None and c.montato is not None:
+                c.indizi.tara(c.montato.pesi or c.indizi.pesi)
             return c
 
     def _vincoli(self, d: dict) -> tuple[dict, set]:
@@ -390,27 +402,22 @@ class Motore:
         self._segna(puzzle, SOLUZIONE, stato="in corso", errore=None)
         immagine, fig = puzzle.leggi_figura(), d["figura"]
         dire("Cerco la griglia della figura", 0.02)
-        angoli = np.array(fig["angoli"], float)
-        if fig.get("righe") and fig.get("colonne"):
-            candidate = [(fig["colonne"], fig["righe"], 0.0)]
-        else:
-            candidate = soluzione.griglie(c.indizi, angoli, fig.get("dichiarati"))
-        if not candidate:
-            raise NonPronto("Con questi pezzi non riesco a capire quante righe e colonne ha il puzzle.")
-        a = rf.scegli_griglia(immagine, angoli, candidate, c.indizi.T, c.indizi.M, c.indizi.forme,
-                              lambda q: dire("Cerco la griglia della figura", 0.02 + 0.25 * q))
-        if a is None:
-            colonne, righe = candidate[0][:2]
-            griglia = (angoli, righe, colonne, False)
-        else:
-            griglia = (a.angoli, a.righe, a.colonne, True)
-        if d["montaggio"].get("griglia") not in (None, [griglia[1], griglia[2]]):
+        righe, colonne = fig.get("righe"), fig.get("colonne")
+        prima, griglia = d["montaggio"].get("griglia"), "imposta" if righe else "misurata"
+        if prima and [righe, colonne] in ([None, None], prima) and (d["montaggio"]["messi"] or d["montaggio"]["fissi"]):
+            (righe, colonne), griglia = prima, "ferma"      # si sta già montando: le caselle restano quelle
+        a = soluzione.trova_griglia(c.indizi, immagine, np.array(fig["angoli"], float), fig.get("dichiarati"), righe,
+                                    colonne, lambda q: dire("Cerco la griglia della figura", 0.02 + 0.25 * q))
+        if prima not in (None, [a.righe, a.colonne]):
             with puzzle as d:       # righe e colonne diverse: le caselle di prima non sono più quelle
                 azzera(d)
         fissi, vietati = self._vincoli(puzzle.copia())
-        m, U = soluzione.risolvi(c.indizi, immagine, *griglia[:3], fissi, vietati,
-                                 lambda t, q: dire(t, 0.28 + 0.6 * q))
-        self._pubblica(puzzle, c, m, U, immagine, fig["file"], griglia[3], dire)
+        m, U = soluzione.risolvi(c.indizi, immagine, a.angoli, a.righe, a.colonne, fissi, vietati,
+                                 lambda t, q: dire(t, 0.28 + 0.6 * q), fig.get("dichiarati"), griglia)
+        if prima not in (None, [m.righe, m.colonne]) and (m.righe, m.colonne) != (a.righe, a.colonne):
+            with puzzle as d:
+                azzera(d)
+        self._pubblica(puzzle, c, m, U, immagine, fig["file"], a.convince, dire)
 
     def _pubblica(self, puzzle: Puzzle, c: Caldo, m: Montato, U: np.ndarray, immagine: np.ndarray, figura: str,
                   sicura: bool, dire: Callable[[str, float], None]) -> Montato:
@@ -454,7 +461,7 @@ class Motore:
                 if c.U is None:
                     dire("Riapro il puzzle", 0.0)
                     m, U = soluzione.risolvi(c.indizi, immagine, prima.angoli, prima.righe, prima.colonne, fissi, vietati,
-                                             lambda t, q: dire(t, 0.85 * q))
+                                             lambda t, q: dire(t, 0.85 * q), griglia="ferma")
                 else:
                     U = c.U
                     m = soluzione.rifai(c.indizi, self.occhio(puzzle, U), prima, fissi, vietati,

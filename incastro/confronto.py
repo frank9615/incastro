@@ -168,8 +168,21 @@ def _base(x: np.ndarray) -> np.ndarray:
                      l ** 3, l * l * a, l * l * b], -1).astype(np.float32)
 
 
-def cambia_colori(x: np.ndarray, W: np.ndarray) -> np.ndarray:
-    return (_base(x) @ W).astype(np.float32)
+def cambia_colori(x: np.ndarray, W: np.ndarray, blocco: int = 1 << 16) -> np.ndarray:
+    y = np.empty(x.shape, np.float32)
+    da, a = x.reshape(-1, 3), y.reshape(-1, 3)
+    for i in range(0, len(da), blocco):     # a pezzetti: mille pezzi tutti insieme sarebbero un giga di conti
+        a[i:i + blocco] = _base(da[i:i + blocco]) @ W
+    return y
+
+
+def cambia_pezzi(T: np.ndarray, W: np.ndarray) -> np.ndarray:
+    """`cambia_colori` per i pezzi nei quattro giri: si calcola il primo, gli altri sono lo stesso girato."""
+    y = np.empty(T.shape, np.float32)
+    y[:, 0] = cambia_colori(T[:, 0], W)
+    for g in (1, 2, 3):
+        y[:, g] = np.rot90(y[:, g - 1], 1, (1, 2))
+    return y
 
 
 def impara_colori(da: np.ndarray, a: np.ndarray, pesi: np.ndarray | None = None) -> np.ndarray:

@@ -1,10 +1,11 @@
 """Gli strumenti con cui Claude guarda il puzzle, lo corregge e risponde a chi lo monta.
 
-Claude legge solo i nomi, le docstring di `crea` e le risposte: devono bastargli. Una casella si scrive
-«r3 c12», un pezzo si chiama col suo numero, come li vede chi usa l'app.
+Claude legge solo i nomi, le docstring di `crea` e le risposte: devono bastargli. Una casella si scrive «r3
+c12», un pezzo si chiama col suo numero, come li vede chi usa l'app.
 
 Quello che Claude decide guardando (`visti`, `esclusi`) resta separato da quello che si è provato con le mani
-(`messi`, `fissi`, `vietati`): pesa più di ogni calcolo, ma cede davanti alle mani, e un pezzo messo non si tocca.
+(`messi`, `fissi`, `vietati`): pesa più di ogni calcolo, ma cede davanti alle mani, e un pezzo messo non si
+tocca.
 """
 
 from __future__ import annotations
@@ -28,35 +29,38 @@ if TYPE_CHECKING:
     from .aiutante import Aiutante
 
 VERSIONE = "1"
+BILICO = 9.0           # sotto questi punti il calcolo non sa scegliere: tre volte il margine di un «probabile»
 CONFRONTI, FOGLIO = 12, 24                      # caselle in un confronto, pezzi in un foglio
 NOMI = {VUOTA: "vuota", DUBBIO: "dubbio", PROBABILE: "probabile", SICURO: "sicuro"}
 LATI = ("su", "destra", "giù", "sinistra")
 
 REGOLE = """\
-Incastro risolve puzzle veri a partire dalle foto: ha numerato i pezzi sparsi sul tavolo e ha calcolato dove va \
-ognuno.
+Incastro risolve puzzle veri a partire dalle foto: ha numerato i pezzi sparsi sul tavolo e ha calcolato dove \
+va ognuno.
 
 NUMERI
-I pezzi si chiamano col numero che hanno nella foto del tavolo, da 1 in su, da sinistra a destra e dall'alto in \
-basso. Il numero non dice dove va il pezzo. Le caselle del puzzle finito si contano da 1 a partire dall'alto a \
-sinistra: negli strumenti si scrivono «r3 c12», a chi usa l'app si dicono «riga 3, colonna 12».
+I pezzi si chiamano col numero che hanno nella foto del tavolo, da 1 in su, da sinistra a destra e dall'alto \
+in basso. Il numero non dice dove va il pezzo. Le caselle del puzzle finito si contano da 1 a partire \
+dall'alto a sinistra: negli strumenti si scrivono «r3 c12», a chi usa l'app si dicono «riga 3, colonna 12».
 
 QUANTO FIDARSI
 Ogni casella è sicura, probabile, dubbia o vuota. Dubbia vuol dire che il calcolo non è convinto, non che è \
-sbagliata: spesso il pezzo è giusto, ma nella foto ne toccava un altro o era tagliato dal bordo, e il suo contorno è \
-venuto male. Quello che l'utente ha già messo con le mani è certo e non si sposta.
+sbagliata: spesso il pezzo è giusto, ma nella foto ne toccava un altro o era tagliato dal bordo, e il suo \
+contorno è venuto male. Quello che l'utente ha già messo con le mani è certo e non si sposta.
 
 IMMAGINI
-«Figura» è la stampa (la scatola), «montato» sono le foto dei pezzi messi al loro posto: stessa scala, stesse \
-caselle, colori simili ma non identici. Sulla scatola possono esserci marchi, scritte e bollini che sui pezzi non ci \
-sono: lì figura e pezzi sono diversi e va bene così. Una macchia del colore del tavolo dentro un incavo, o un bordo un \
-po' smangiato, è il contorno venuto male nella foto: non è un pezzo sbagliato."""
+«Figura» è la stampa (la scatola), «montato» sono le foto dei pezzi messi al loro posto: stessa scala, \
+stesse caselle, colori simili ma non identici. Sulla scatola possono esserci marchi, scritte e bollini che \
+sui pezzi non ci sono: lì figura e pezzi sono diversi e va bene così. Una macchia del colore del tavolo \
+dentro un incavo, o un bordo un po' smangiato, è il contorno venuto male nella foto: non è un pezzo \
+sbagliato."""
 
 
 # --- quello che Claude ha deciso --------------------------------------------------------------
 
 def occhio(d: dict) -> dict:
-    """Le decisioni di Claude su questo tavolo. Se foto o griglia sono cambiate, quelle di prima non valgono più."""
+    """Le decisioni di Claude su questo tavolo. Se foto o griglia sono cambiate, quelle di prima non valgono
+    più."""
     r, s = d["raccolta"] or {}, d["soluzione"] or {}
     segno = [r.get("versione"), s.get("righe"), s.get("colonne")]
     o = d["claude"].get("occhio")
@@ -133,15 +137,13 @@ class Occhi:
         self.r, self.ind, self.m, self.U = c.raccolta, c.indizi, c.montato, c.U
         m = self.m
         self.sol = so.Solutore(m.righe, m.colonne, self.ind.tipi, self.ind.S, self.U)
-        self.tutti = np.stack([self.sol.costi_casella(k, m.pezzo, m.giro).min(1) for k in range(self.sol.N)])
         pieno = np.nonzero(m.pezzo >= 0)[0]
-        self.propri = np.zeros(self.sol.N, np.float32)
-        self.propri[pieno] = self.tutti[pieno, m.pezzo[pieno]]
         self.dove = np.full(self.sol.P, -1)
         self.dove[m.pezzo[pieno]] = pieno
         self.rovinati = {a["pezzo"] for a in self.r.avvisi}
         self.tavolo = tavolo.Tavolo(self.r)
         self._posa: viste.Posa | None = None
+        self._rivali: dict[int, tuple[int, float]] = {}
 
     @property
     def posa(self) -> viste.Posa:
@@ -162,21 +164,22 @@ class Occhi:
 
     def perdite(self, c: int) -> np.ndarray:
         """Per ogni pezzo: di quanto peggiora il conto di tutto il puzzle mettendolo qui, e chi c'era al posto suo."""
-        p, altrove = self.m.pezzo[c], self.dove >= 0
-        t = self.tutti[c] - self.propri[c]
-        if p < 0:
-            t[altrove] += so.CASELLA_VUOTA - self.propri[self.dove[altrove]]
-            return t
-        t[altrove] += self.tutti[self.dove[altrove], p] - self.propri[self.dove[altrove]]
-        t[p] = 0.0
-        for v in self.sol.vicini[c]:
-            if v >= 0 and self.m.pezzo[v] >= 0:     # due caselle che si toccano: il conto va fatto insieme
-                q = self.m.pezzo[v]
-                t[q] = max(t[q], self.sol._scambio(c, int(v), self.m))
-        return t
+        return self.sol.perdite(c, self.m.pezzo, self.m.giro)
+
+    def rivale(self, c: int) -> tuple[int, float]:
+        """Chi starebbe quasi bene in una casella piena, e di quanto peggiora il conto: un altro pezzo, o lo stesso
+        girato in un altro modo."""
+        if c not in self._rivali:
+            p, t = int(self.m.pezzo[c]), self.perdite(c)
+            giri = self.sol.costi_casella(c, self.m.pezzo, self.m.giro)[p]
+            t[p] = np.delete(giri, self.m.giro[c]).min() - giri[self.m.giro[c]]
+            q = int(t.argmin())
+            self._rivali[c] = q, float(t[q])
+        return self._rivali[c]
 
     def incastri(self, c: int, p: int, g: int) -> tuple[list[str], int, int]:
-        """I quattro lati a parole, quanti non combaciano, e quanti di questi li spiega una foto venuta male."""
+        """I quattro lati a parole, quanti non combaciano, e quanti di questi li spiega una foto venuta
+        male."""
         parole, rotti, spiegati = [], 0, 0
         for d, lato in enumerate(LATI):
             v, mio = int(self.sol.vicini[c, d]), int(self.sol.tipi[p][(d + g) % 4])
@@ -194,7 +197,7 @@ class Occhi:
             if IGNOTO in (mio, suo):
                 parole.append(f"{lato} non si vede nella foto")
                 continue
-            if costo < 6:
+            if costo < -3:
                 parole.append(f"{lato} bene")
                 continue
             if mio == suo:
@@ -204,9 +207,9 @@ class Occhi:
             rovinati = [f"il {x + 1}" for x in (p, q) if x in self.rovinati]
             if rovinati:
                 perche += f", ma nella foto {' e '.join(rovinati)} {'è venuto' if len(rovinati) == 1 else 'sono venuti'} male"
-            parole.append(f"{lato} {'NO' if costo >= 12 else 'così così'} ({perche})")
-            rotti += costo >= 12
-            spiegati += costo >= 12 and bool(rovinati)
+            parole.append(f"{lato} {'NO' if costo >= 1 else 'così così'} ({perche})")
+            rotti += costo >= 1
+            spiegati += costo >= 1 and bool(rovinati)
         return parole, rotti, spiegati
 
     def gravita(self, c: int) -> float:
@@ -214,7 +217,7 @@ class Occhi:
         p, g = int(self.m.pezzo[c]), int(self.m.giro[c])
         _, rotti, spiegati = self.incastri(c, p, g)
         return (1.2 * min(float(self.U[c, p, g]), 20.0) + 5.0 * (rotti - spiegati) + 1.5 * spiegati
-                + 2.0 * max(0.0, 12.0 - float(self.m.margine[c])))
+                + 4.0 * max(0.0, 6.0 - float(self.m.margine[c])))
 
     def descrivi(self, c: int, p: int, g: int) -> str:
         u = float(self.U[c, p, g])
@@ -226,11 +229,10 @@ class Occhi:
         p, g = int(self.m.pezzo[c]), int(self.m.giro[c])
         if p < 0:
             return f"{self.nome(c)}: vuota"
-        t = self.perdite(c)
-        t[p] = np.inf
-        q = int(t.argmin())
+        q, punti = self.rivale(c)
+        altro = "lo stesso pezzo girato in un altro modo" if q == p else f"{q + 1} ({self.stanza(q)})"
         return (f"{self.nome(c)}: pezzo {p + 1}, {NOMI[int(self.m.sicurezza[c])]}; {self.descrivi(c, p, g)}; "
-                f"miglior sostituto {q + 1} ({self.stanza(q)}) {t[q]:+.0f}")
+                f"{'IN BILICO con' if punti < BILICO else 'miglior sostituto'} {altro} {punti:+.0f}")
 
     def stanza(self, p: int) -> str:
         c = int(self.dove[p])
@@ -238,7 +240,8 @@ class Occhi:
 
 
 def occhi(puzzle: Puzzle, motore: Motore) -> Occhi:
-    """I conti della soluzione di adesso. Vivono insieme ai dati del motore: quando lui li lascia vanno via anche loro."""
+    """I conti della soluzione di adesso. Vivono insieme ai dati del motore: quando lui li lascia vanno via
+    anche loro."""
     c = motore.caldo(puzzle)
     if c.montato is None or c.indizi is None or (puzzle.dati["soluzione"] or {}).get("stato") != "pronta":
         raise ErroreStrumento("Il puzzle non è ancora risolto: servono la figura e le foto dei pezzi, poi l'utente "
@@ -255,22 +258,20 @@ def occhi(puzzle: Puzzle, motore: Motore) -> Occhi:
 
 
 def dubbi(puzzle: Puzzle, motore: Motore) -> list[int]:
-    """Le caselle da guardare, dalla più sospetta: prima i dubbi, poi le probabili. Quelle già decise non tornano."""
+    """Le caselle da guardare, dalla più sospetta: prima quelle in bilico, dove un altro pezzo starebbe bene
+    quasi uguale, poi quelle in cui qualcosa stona. Quelle già decise non tornano."""
     o, d = occhi(puzzle, motore), puzzle.copia()
     fatte = {int(c) for c in occhio(d)["visti"]} | set(d["montaggio"]["messi"])
-    fuori = []
-    for livello in (DUBBIO, PROBABILE):
-        qui = [int(c) for c in np.nonzero(o.m.sicurezza == livello)[0] if int(c) not in fatte]
-        fuori += sorted(qui, key=o.gravita, reverse=True)
-    return fuori
+    quali = [int(c) for c in np.nonzero(np.isin(o.m.sicurezza, (DUBBIO, PROBABILE)))[0] if int(c) not in fatte]
+    return sorted(quali, key=lambda c: (o.rivale(c)[1] >= BILICO, -o.gravita(c)))
 
 
 # --- la figura --------------------------------------------------------------------------------
 
 def raffina(im: np.ndarray, angoli: np.ndarray, raggio: float = 0.006) -> tuple[np.ndarray, list[bool]]:
-    """Porta ogni lato sul bordo della stampa, se ce n'è uno netto lì vicino: Claude vede bene qual è la figura e
-    sbaglia di pochi punti, ma il confine della stampa è una riga dritta e si misura. Dice su quali lati l'ha
-    trovato; dove non c'è resta la proposta."""
+    """Porta ogni lato sul bordo della stampa, se ce n'è uno netto lì vicino: Claude vede bene qual è la
+    figura e sbaglia di pochi punti, ma il confine della stampa è una riga dritta e si misura. Dice su quali
+    lati l'ha trovato; dove non c'è resta la proposta."""
     q = np.asarray(angoli, float)
     h, w = im.shape[:2]
     diagonale = np.hypot(*(q[2] - q[0]))
@@ -296,9 +297,9 @@ def raffina(im: np.ndarray, angoli: np.ndarray, raggio: float = 0.006) -> tuple[
 
 def _bordo_netto(lab: np.ndarray, a: np.ndarray, b: np.ndarray, n: np.ndarray, ampio: float,
                  solo_tinta_unita: bool = False) -> tuple[float, float] | None:
-    """Di quanto spostare i due capi di un lato perché corra sul bordo della stampa: un salto di colore lungo quasi
-    tutto il lato. Attorno a una figura ci sono spesso più righe parallele (cornice, filetto, margine bianco): quella
-    buona ha il disegno da una parte e una tinta unita dall'altra."""
+    """Di quanto spostare i due capi di un lato perché corra sul bordo della stampa: un salto di colore lungo
+    quasi tutto il lato. Attorno a una figura ci sono spesso più righe parallele (cornice, filetto, margine
+    bianco): quella buona ha il disegno da una parte e una tinta unita dall'altra."""
     r = max(4, int(np.ceil(ampio)))
     t = np.linspace(0.05, 0.95, 180)
     P = a + (b - a) * t[:, None, None] + n * np.arange(-r - 7, r + 8)[None, :, None]
@@ -407,6 +408,10 @@ def _elenca(cose: list, quante: int = 6) -> str:
     return f"{', '.join(v[:-1])} e {v[-1]}" if len(v) > 1 else "".join(v)
 
 
+def _quanti(n: int, uno: str, tanti: str) -> str:
+    return f"{n} {uno if n == 1 else tanti}"
+
+
 def _i_pezzi(numeri: list[int]) -> str:
     return f"il pezzo {numeri[0]}" if len(numeri) == 1 else f"i pezzi {_elenca(numeri, 4)}"
 
@@ -471,8 +476,9 @@ def racconta_stato(puzzle: Puzzle, motore: Motore) -> str:
 
 
 def _racconta_soluzione(puzzle: Puzzle, d: dict, s: dict) -> list[str]:
-    righe = [(f"Soluzione: {s['righe']} righe per {s['colonne']} colonne. {s['sicuri']} caselle sicure, "
-             f"{s['probabili']} probabili, {s['dubbi']} dubbie, {s['vuote']} vuote; {s['avanzati']} pezzi senza posto.")]
+    righe = [(f"Soluzione: {s['righe']} righe per {s['colonne']} colonne. {_quanti(s['sicuri'], 'casella sicura', 'caselle sicure')}, "
+             f"{_quanti(s['probabili'], 'probabile', 'probabili')}, {_quanti(s['dubbi'], 'dubbia', 'dubbie')}, "
+             f"{_quanti(s['vuote'], 'vuota', 'vuote')}; {_quanti(s['avanzati'], 'pezzo', 'pezzi')} senza posto.")]
     if occhio(d)["nuove"]:
         righe.append(f"Tue decisioni non ancora ricalcolate: {occhio(d)['nuove']}.")
     caselle, m = viste.scena(puzzle, "montato")["caselle"], d["montaggio"]
@@ -496,11 +502,16 @@ def racconta_dubbi(puzzle: Puzzle, motore: Motore, quanti: int = 60) -> str:
     tutti, o = dubbi(puzzle, motore), occhi(puzzle, motore)
     if not tutti:
         return "Non ci sono dubbi da guardare."
-    n = sum(o.m.sicurezza[c] == DUBBIO for c in tutti)
-    testa = f"{n} caselle dubbie e {len(tutti) - n} probabili ancora da guardare, dalla più sospetta"
-    if len(tutti) > quanti:
-        testa += f"; queste sono le prime {quanti}"
-    return "\n".join([f"{testa}:", *(o.riga(c) for c in tutti[:quanti])])
+    n, fuori = sum(o.rivale(c)[1] < BILICO for c in tutti), []
+    fuori.append(f"Caselle da guardare: {len(tutti)}" + (f", queste sono le prime {quanti}." if len(tutti) > quanti else "."))
+    for titolo, quali in (
+            ("IN BILICO: c'è un altro pezzo che per il calcolo ci starebbe quasi uguale. È qui che si sbaglia di più.",
+             tutti[:min(n, quanti)]),
+            (("QUALCOSA STONA: nessun altro pezzo ci sta bene, ma la figura o gli incastri non tornano. Quasi sempre il "
+             "pezzo è giusto e nella foto è venuto male; a volte manca dalle foto quello vero."), tutti[n:quanti])):
+        if quali:
+            fuori += [titolo, *map(o.riga, quali)]
+    return "\n".join(fuori)
 
 
 # --- gli strumenti ----------------------------------------------------------------------------
@@ -534,8 +545,9 @@ def _controlla_mani(o: Occhi, d: dict, c: int, p: int | None = None) -> None:
 
 
 def _dalle_mani(puzzle: Puzzle, motore: Motore, o: Occhi, d: dict, quali: list[tuple[int, int]]) -> list[int]:
-    """L'utente ha messo un pezzo dove l'app ne prevedeva un altro, ed entra: le mani hanno ragione e i conti si
-    adeguano. Si rifiuta solo quello che è impossibile, un lato dritto in mezzo o un lato coi denti sul bordo."""
+    """L'utente ha messo un pezzo dove l'app ne prevedeva un altro, ed entra: le mani hanno ragione e i conti
+    si adeguano. Si rifiuta solo quello che è impossibile, un lato dritto in mezzo o un lato coi denti sul
+    bordo."""
     mosse = {}
     for c, n in quali:
         _controlla_mani(o, d, c, n)
@@ -596,19 +608,19 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
     # --- guardare
     @mcp.strumento("stato", racconto="Guarda a che punto è il puzzle")
     def stato(p):
-        """A che punto è il puzzle, in poche righe: figura, foto, pezzi trovati, righe e colonne, quante caselle
-        sono sicure o dubbie, quanti pezzi l'utente ha già messo e quali vengono dopo. Comincia da qui se non sai
-        ancora niente di questo puzzle."""
+        """A che punto è il puzzle, in poche righe: figura, foto, pezzi trovati, righe e colonne, quante
+        caselle sono sicure o dubbie, quanti pezzi l'utente ha già messo e quali vengono dopo. Comincia da qui
+        se non sai ancora niente di questo puzzle."""
         return racconta_stato(p, motore)
 
     @mcp.strumento("guarda_figura", proprieta={
         "griglia": {"type": "boolean", "description": "true: la figura divisa nelle caselle del puzzle."}},
         racconto=lambda a: "Guarda la figura divisa in caselle" if a.get("griglia") else "Guarda la figura")
     def guarda_figura(p, griglia=False):
-        """La figura del puzzle finito. Senza griglia è l'immagine caricata dall'utente, com'è: può essere la foto di
-        una scatola, e serve a trovarne gli angoli. Con griglia=true (solo a puzzle risolto) è raddrizzata e divisa
-        nelle caselle, coi numeri di riga e di colonna sui margini: serve a sapere in che casella cade un particolare
-        del disegno."""
+        """La figura del puzzle finito. Senza griglia è l'immagine caricata dall'utente, com'è: può essere la
+        foto di una scatola, e serve a trovarne gli angoli. Con griglia=true (solo a puzzle risolto) è
+        raddrizzata e divisa nelle caselle, coi numeri di riga e di colonna sui margini: serve a sapere in che
+        casella cade un particolare del disegno."""
         f = p.copia()["figura"]
         if not f:
             raise ErroreStrumento("L'utente non ha ancora caricato la figura del puzzle finito.")
@@ -636,11 +648,11 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                              "description": "Quanti pezzi dice la scatola, se si legge."}}, solo_lettura=False,
         racconto=lambda a: "Segna gli angoli della figura" if a.get("angoli") else "Scrive titolo e numero di pezzi")
     def imposta_figura(p, angoli=None, titolo=None, marca=None, pezzi_dichiarati=None):
-        """Salva quello che hai letto nell'immagine caricata. Passa solo le voci che conosci davvero. Gli angoli sono
-        quelli del disegno che si ottiene montando il puzzle, non quelli della scatola, in punti dell'immagine di
-        guarda_figura. La prima volta l'app li porta sul bordo netto più vicino, se ce n'è uno; poi ti rimanda i quattro
-        angoli ingranditi, con le linee verdi che devono correre sul confine del disegno. Se la richiami, gli angoli
-        nuovi restano esattamente come li dai."""
+        """Salva quello che hai letto nell'immagine caricata. Passa solo le voci che conosci davvero. Gli
+        angoli sono quelli del disegno che si ottiene montando il puzzle, non quelli della scatola, in punti
+        dell'immagine di guarda_figura. La prima volta l'app li porta sul bordo netto più vicino, se ce n'è
+        uno; poi ti rimanda i quattro angoli ingranditi, con le linee verdi che devono correre sul confine del
+        disegno. Se la richiami, gli angoli nuovi restano esattamente come li dai."""
         f = p.copia()["figura"]
         if not f:
             raise ErroreStrumento("L'utente non ha ancora caricato la figura del puzzle finito.")
@@ -663,7 +675,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             d["figura"] |= voci
             if nuovi is not None and d["figura"]["da"] != "mano":
                 d["figura"] |= {"angoli": nuovi.round(1).tolist(), "da": "claude"}
-            if voci.get("titolo") and not d["nome"].strip():
+            if voci.get("titolo") and d["nome"].strip() in ("", "Puzzle nuovo"):      # così lo chiama il server finché non ha un nome
                 d["nome"] = voci["titolo"][:80]
         motore.evento("puzzle", {"puzzle": p.id})
         esito += [f"Salvato: {', '.join(f'{k} {v}' for k, v in voci.items())}."] if voci else []
@@ -681,9 +693,10 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         "pezzi": PEZZI | {"maxItems": 60}, "parte": {"type": "integer", "minimum": 1, "maximum": viste.PARTI}},
         racconto=lambda a: f"Cerca sul tavolo {_i_pezzi(a['pezzi'])}" if a.get("pezzi") else "Guarda il tavolo")
     def guarda_tavolo(p, pezzi=None, parte=None):
-        """Il tavolo visto dall'alto, coi pezzi numerati e sparsi come nella foto. Con `pezzi` mostra la zona dove
-        stanno quelli, cerchiati in giallo. Con `parte` (1, 2, 3 la metà alta da sinistra a destra; 4, 5, 6 quella
-        bassa) una parte ingrandita, dove si leggono tutti i numeri. Senza niente, tutto il tavolo in piccolo."""
+        """Il tavolo visto dall'alto, coi pezzi numerati e sparsi come nella foto. Con `pezzi` mostra la zona
+        dove stanno quelli, cerchiati in giallo. Con `parte` (1, 2, 3 la metà alta da sinistra a destra; 4, 5,
+        6 quella bassa) una parte ingrandita, dove si leggono tutti i numeri. Senza niente, tutto il tavolo in
+        piccolo."""
         t = scena_tavolo(p)
         numeri = _esistono(len(t["pezzi"]), pezzi or [])
         testo = [f"Pezzo {n}: {_sul_tavolo(t, n)}." for n in numeri[:12]] or [
@@ -693,8 +706,8 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
     @mcp.strumento("guarda_pezzi", proprieta={"pezzi": PEZZI | {"maxItems": FOGLIO}}, obbligatori=["pezzi"],
                    racconto=lambda a: f"Guarda da vicino {_i_pezzi(a['pezzi'])}")
     def guarda_pezzi(p, pezzi):
-        """Alcuni pezzi grandi, uno accanto all'altro, ognuno col suo numero e la casella dove va. Quelli che hanno un
-        posto sono girati come staranno nel puzzle."""
+        """Alcuni pezzi grandi, uno accanto all'altro, ognuno col suo numero e la casella dove va. Quelli che
+        hanno un posto sono girati come staranno nel puzzle."""
         return Immagine(viste.pezzi(p, _esistono(len(scena_tavolo(p)["pezzi"]), pezzi)))
 
     @mcp.strumento("guarda_zona", proprieta={
@@ -702,10 +715,10 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         "a": CASELLA | {"description": "L'angolo in basso a destra. Se manca, si vede `da` con due caselle attorno."}},
         obbligatori=["da"], racconto=lambda a: f"Guarda la zona {_a_voce(a['da'])}")
     def guarda_zona(p, da, a=None):
-        """Una zona del puzzle finito, due volte alla stessa scala: la figura e i pezzi montati, coi loro numeri.
-        Numero bianco: sicuro; giallo: probabile; rosso: dubbio; verde: già messo dall'utente. I numeri arrivano anche
-        come testo, riga per riga. Per vedere bene i particolari resta sotto le 8 righe per 8 colonne; al massimo 14
-        per 28."""
+        """Una zona del puzzle finito, due volte alla stessa scala: la figura e i pezzi montati, coi loro
+        numeri. Numero bianco: sicuro; giallo: probabile; rosso: dubbio; verde: già messo dall'utente. I
+        numeri arrivano anche come testo, riga per riga. Per vedere bene i particolari resta sotto le 8 righe
+        per 8 colonne; al massimo 14 per 28."""
         o, d = risolto(p)
         n = o.casella(da)
         (r0, c0), (r1, c1) = divmod(n, o.m.colonne), divmod(o.casella(a) if a else n, o.m.colonne)
@@ -729,10 +742,11 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                    racconto=lambda a: (f"Confronta {len(a['caselle'])} caselle con la figura" if len(a["caselle"]) > 1
                                        else f"Confronta con la figura {_a_voce(a['caselle'][0])}"))
     def confronta(p, caselle):
-        """Fino a 12 caselle in una sola immagine: è il modo più veloce di controllare i dubbi. Per ogni casella due
-        riquadri di 3x3 caselle, a sinistra la figura e a destra i pezzi montati; la casella in esame è quella in
-        mezzo, fra gli angolini gialli. Se il pezzo è giusto, dentro gli angolini il disegno è lo stesso della figura e
-        continua nei pezzi vicini. Il testo dà, per ogni casella, i numeri del calcolo come in dubbi."""
+        """Fino a 12 caselle in una sola immagine: è il modo più veloce di controllare i dubbi. Per ogni
+        casella due riquadri di 3x3 caselle, a sinistra la figura e a destra i pezzi montati; la casella in
+        esame è quella in mezzo, fra gli angolini gialli. Se il pezzo è giusto, dentro gli angolini il disegno
+        è lo stesso della figura e continua nei pezzi vicini. Il testo dà, per ogni casella, i numeri del
+        calcolo come in dubbi."""
         o, _ = risolto(p)
         quali = list(dict.fromkeys(o.casella(c) for c in caselle))
         return ["\n".join(o.riga(c) for c in quali), Immagine(viste.confronti(p, quali))]
@@ -743,8 +757,8 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
     def elenco_dubbi(p, quanti=60):
         """Le caselle di cui il calcolo non è convinto, dalla più sospetta. Per ognuna: il pezzo che c'è, se somiglia
         alla figura, come combaciano i quattro lati, e il miglior sostituto coi punti. I punti dicono di quanto
-        peggiora il conto di tutto il puzzle scambiandoli: negativi, il sostituto è migliore; fino a 5, quasi pari;
-        oltre 15, il calcolo lo esclude. Due caselle che si indicano a vicenda come sostituto possono essere scambiate
+        peggiora il conto di tutto il puzzle scambiandoli: negativi, il sostituto è migliore; fino a 3, quasi pari;
+        oltre 9, il calcolo lo esclude. Due caselle che si indicano a vicenda come sostituto possono essere scambiate
         fra loro."""
         risolto(p)
         return racconta_dubbi(p, motore, quanti)
@@ -753,10 +767,10 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                    obbligatori=["casella"],
                    racconto=lambda a: f"Prova altri pezzi in {_a_voce(a['casella'])}")
     def candidati(p, casella, pezzi=None):
-        """I pezzi che potrebbero stare in una casella. L'immagine mostra prima la figura, poi ogni candidato disegnato
-        davvero al suo posto fra i vicini di adesso: a righe viola dove finisce sopra un vicino, nero dove resta un
-        buco. Il testo dà i numeri del calcolo. Usalo sulle caselle che ti sembrano sbagliate, non su tutte. Con `pezzi`
-        provi quelli che vuoi tu."""
+        """I pezzi che potrebbero stare in una casella. L'immagine mostra prima la figura, poi ogni candidato
+        disegnato davvero al suo posto fra i vicini di adesso: a righe viola dove finisce sopra un vicino,
+        nero dove resta un buco. Il testo dà i numeri del calcolo. Usalo sulle caselle che ti sembrano
+        sbagliate, non su tutte. Con `pezzi` provi quelli che vuoi tu."""
         o, _ = risolto(p)
         c, m = o.casella(casella), o.m
         costi, t, ora = o.sol.costi_casella(c, m.pezzo, m.giro), o.perdite(c), int(m.pezzo[c])
@@ -773,15 +787,21 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             disegni.append((q + 1, g, "adesso" if q == ora else f"{t[q]:+.0f}"))
             righe.append(f"{q + 1}: quello di adesso; {o.descrivi(c, q, g)}" if q == ora else
                          f"{q + 1}: {o.stanza(q)}; {o.descrivi(c, q, g)}; scambiandoli {t[q]:+.0f} punti; lato_su {g + 1}")
+            altro = next(int(k) for k in np.argsort(costi[q]) if k != g)
+            peggio = float(costi[q][altro] - costi[q][g])
+            if q == ora and peggio < 2.5 * BILICO:      # i lati permettono anche di girarlo in un altro modo
+                disegni.append((q + 1, altro, f"girato {peggio:+.0f}"))
+                righe.append(f"{q + 1}: lo stesso di adesso girato in un altro modo; {o.descrivi(c, q, altro)}; "
+                             f"{peggio:+.0f} punti; lato_su {altro + 1}")
         return ["\n".join(righe), Immagine(viste.candidati(p, o.posa, o.dal_tavolo, c, disegni))]
 
     @mcp.strumento("trova", proprieta={"pezzi": PEZZI | {"maxItems": 40}, "caselle": CASELLE | {"maxItems": 40}},
                    racconto=lambda a: (f"Cerca {_i_pezzi(a['pezzi'])}" if a.get("pezzi") else
                                        f"Cerca il pezzo di {_a_voce(a['caselle'][0])}" if a.get("caselle") else ""))
     def trova(p, pezzi=None, caselle=None):
-        """Dove sta un pezzo sul tavolo e dove va nel puzzle; oppure, data una casella, quale pezzo ci va. Dice anche
-        quanto è sicuro, di quanto va girato, quali pezzi avrà attorno e se l'utente l'ha già messo. Solo testo,
-        risponde subito."""
+        """Dove sta un pezzo sul tavolo e dove va nel puzzle; oppure, data una casella, quale pezzo ci va.
+        Dice anche quanto è sicuro, di quanto va girato, quali pezzi avrà attorno e se l'utente l'ha già
+        messo. Solo testo, risponde subito."""
         t = scena_tavolo(p)
         if not pezzi and not caselle:
             raise ErroreStrumento("Dimmi quali: `pezzi` con i numeri, oppure `caselle`.")
@@ -813,9 +833,9 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                    racconto=lambda a: (f"Sposta il pezzo {a['mosse'][0]['pezzo']} in {_a_voce(a['mosse'][0]['casella'])}"
                                        if len(a["mosse"]) == 1 else f"Sposta {len(a['mosse'])} pezzi"))
     def metti(p, mosse):
-        """Mette un pezzo in una casella, scambiandolo con quello che c'era. Serve quando hai visto che il pezzo di
-        adesso è sbagliato e questo è giusto. Metti tutte le mosse che puoi in una chiamata sola. Non ricalcola: alla
-        fine chiama ricalcola una volta."""
+        """Mette un pezzo in una casella, scambiandolo con quello che c'era. Serve quando hai visto che il
+        pezzo di adesso è sbagliato e questo è giusto. Metti tutte le mosse che puoi in una chiamata sola. Non
+        ricalcola: alla fine chiama ricalcola una volta."""
         o, d = risolto(p)
         fatte = []
         for x in mosse:
@@ -829,7 +849,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             if cera not in (-1, n):
                 frase += f" al posto del {cera + 1}, che " + (f"passa in {o.nome(int(da[0]))}" if len(da) else "resta fuori")
             peggio = float(o.perdite(c)[n]) if o.m.pezzo[c] == cera else 0.0
-            if peggio > 25:
+            if peggio > 15:
                 frase += f" (attenzione: per il calcolo peggiora di {peggio:.0f} punti, riguardalo con candidati)"
             fatte.append(frase)
             annota(p, f"Spostato il pezzo {n + 1} in {_a_voce(o.nome(c))}", pezzi=[n + 1])
@@ -839,8 +859,8 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                    racconto=lambda a: (f"Esclude il pezzo {a['mosse'][0]['pezzo']} da {_a_voce(a['mosse'][0]['casella'])}"
                                        if len(a["mosse"]) == 1 else f"Esclude {len(a['mosse'])} pezzi dal loro posto"))
     def vieta(p, mosse):
-        """Dice che un pezzo NON sta in una casella: serve quando vedi che è sbagliato ma non sai quale sia quello
-        giusto. Al prossimo ricalcola l'app ne cerca un altro."""
+        """Dice che un pezzo NON sta in una casella: serve quando vedi che è sbagliato ma non sai quale sia
+        quello giusto. Al prossimo ricalcola l'app ne cerca un altro."""
         o, d = risolto(p)
         coppie = [(o.casella(x["casella"]), _esistono(o.sol.P, [x["pezzo"]])[0] - 1) for x in mosse]
         for c, _ in coppie:
@@ -856,8 +876,9 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                    racconto=lambda a: (f"Conferma {len(a['caselle'])} caselle" if len(a["caselle"]) > 1
                                        else f"Conferma {_a_voce(a['caselle'][0])}"))
     def conferma(p, caselle):
-        """Dice che il pezzo che c'è adesso in una casella è giusto, perché l'hai guardato e torna. Metti più caselle in
-        una chiamata. Se non riesci a distinguere non confermare: resta un dubbio, e lo proverà l'utente con le mani."""
+        """Dice che il pezzo che c'è adesso in una casella è giusto, perché l'hai guardato e torna. Metti più
+        caselle in una chiamata. Se non riesci a distinguere non confermare: resta un dubbio, e lo proverà
+        l'utente con le mani."""
         o, d = risolto(p)
         quali = list(dict.fromkeys(o.casella(c) for c in caselle))
         pezzo, giro = _adesso(o.m, occhio(d))
@@ -868,13 +889,14 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         nuove = {c: (int(pezzo[c]), int(giro[c])) for c in quali if str(c) not in d["montaggio"]["fissi"]}
         _decidi(p, nuove)
         annota(p, confermate=len(nuove))
-        return f"Confermate {len(nuove)} caselle." + (" Le altre le aveva già messe l'utente." if len(nuove) < len(quali) else "")
+        return (f"Confermate: {_quanti(len(nuove), 'casella', 'caselle')}."
+                + (" Le altre le aveva già messe l'utente." if len(nuove) < len(quali) else ""))
 
     @mcp.strumento("ricalcola", solo_lettura=False, racconto="Ricalcola il puzzle")
     def ricalcola(p):
-        """Rifà i conti con tutte le decisioni prese con metti, vieta e conferma, e dice che cosa è cambiato. Ci mette
-        qualche secondo: chiamalo una volta sola, quando hai finito di decidere. Dopo, le immagini mostrano il puzzle
-        nuovo."""
+        """Rifà i conti con tutte le decisioni prese con metti, vieta e conferma, e dice che cosa è cambiato.
+        Ci mette qualche secondo: chiamalo una volta sola, quando hai finito di decidere. Dopo, le immagini
+        mostrano il puzzle nuovo."""
         o, _ = risolto(p)
         inizio = time.monotonic()
         try:
@@ -899,10 +921,11 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         racconto=lambda a: {"messo": "Segna i pezzi messi", "tolto": "Segna i pezzi tolti",
                             "non_entra": "Cerca il pezzo giusto", "salta": "Rimanda alla fine"}[a["azione"]])
     def montaggio(p, azione, pezzi=None, caselle=None):
-        """Segna quello che l'utente ha fatto con le mani. messo: il pezzo è al suo posto e ci sta. tolto: l'ha levato.
-        non_entra: l'ha provato e non entra; l'app lo esclude da lì, ricalcola e dice quale provare. salta: non lo
-        trova, tornerà alla fine. Usalo solo se l'utente ti ha detto di averlo fatto. Basta il pezzo oppure la casella;
-        se l'utente li ha detti tutti e due passali tutti e due, nello stesso ordine."""
+        """Segna quello che l'utente ha fatto con le mani. messo: il pezzo è al suo posto e ci sta. tolto:
+        l'ha levato. non_entra: l'ha provato e non entra; l'app lo esclude da lì, ricalcola e dice quale
+        provare. salta: non lo trova, tornerà alla fine. Usalo solo se l'utente ti ha detto di averlo fatto.
+        Basta il pezzo oppure la casella; se l'utente li ha detti tutti e due passali tutti e due, nello
+        stesso ordine."""
         o, d = risolto(p)
         numeri, quali = _esistono(o.sol.P, pezzi or []), [o.casella(c) for c in caselle or []]
         if not numeri and not quali:
@@ -953,9 +976,9 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         "testo": {"type": "string", "description": "Una frase corta per l'utente, in italiano semplice."}},
         obbligatori=["pezzi", "testo"], solo_lettura=False, racconto=lambda a: f"Indica {_i_pezzi(a['pezzi'])}")
     def segnala(p, pezzi, testo):
-        """Accende alcuni pezzi sullo schermo dell'utente, così li trova subito sul tavolo e nel puzzle. I pezzi che
-        nomini nella risposta finale si accendono già da soli: usa segnala quando sono tanti, o se stai lavorando fuori
-        dall'app."""
+        """Accende alcuni pezzi sullo schermo dell'utente, così li trova subito sul tavolo e nel puzzle. I
+        pezzi che nomini nella risposta finale si accendono già da soli: usa segnala quando sono tanti, o se
+        stai lavorando fuori dall'app."""
         numeri = _esistono(len(scena_tavolo(p)["pezzi"]), pezzi)
         if aiutante:
             aiutante.segnala(p, testo, numeri)

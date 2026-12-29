@@ -438,12 +438,16 @@ const rileggi = conCalma(async () => {
 }, 50);
 
 ascolta('puzzle', (e) => e.puzzle === dove().puzzle && rileggi());
-ascolta('elenco', () => leggiStato().catch(() => {}));
+ascolta('elenco', () => leggiStato().then(() => {
+  if (puzzle && !stato.puzzle.some((p) => p.id === puzzle.id)) rileggi();      // eliminato? lo dice la risposta
+}).catch(() => {}));
 ascolta('stato', () => leggiStato().catch(() => {}));
 ascolta('lavoro', (e) => {
   if (e.puzzle !== puzzle?.id) return;
+  const cambiato = puzzle.lavoro?.tipo !== e.lavoro?.tipo;
   puzzle.lavoro = e.lavoro;
   qui?.lavoro?.(e.lavoro);
+  if (cambiato) rileggi();      // cominciato o finito: può volerci un'altra schermata
 });
 
 // --- pezzi della pagina ----------------------------------------------------------------------------
@@ -761,10 +765,12 @@ function scatta(radice) {
     prendi(await api.del(`${base()}/foto/${id}?conferma=1`));
   }
 
+  /** Vero finché la soluzione vale: cambiata una foto se ne va appena finito di ricontare. */
+  const risolto = () => puzzle.soluzione?.stato === 'pronta' && !lavora();
   /** Che cosa si perde a cambiare le foto adesso; '' se niente. */
   function daCapo() {
     const n = puzzle.montaggio.messi.length;
-    if (puzzle.soluzione?.stato !== 'pronta') return '';
+    if (!risolto()) return '';
     return `I pezzi prendono numeri nuovi e il puzzle si risolve da capo.${n ? ` Hai già messo ${plurale(n, 'pezzo', 'pezzi')}: si riparte da zero.` : ''}`;
   }
 
@@ -811,8 +817,8 @@ function scatta(radice) {
   }
 
   function disegnaTasti() {
-    const risolto = puzzle.soluzione?.stato === 'pronta', n = puzzle.foto.length + mie().length;
-    const ora = !puzzle.figura && !senzaScatola && !n ? 'scatola' : risolto ? 'risolto'
+    const n = puzzle.foto.length + mie().length;
+    const ora = !puzzle.figura && !senzaScatola && !n ? 'scatola' : risolto() ? 'risolto'
       : pronto() && puzzle.figura && (!mancano() || bastano) ? 'risolvi' : pronto() && !puzzle.figura ? 'manca' : 'scatta';
     if (ora === modo) return;
     modo = ora;
@@ -821,7 +827,7 @@ function scatta(radice) {
       primo.classList.toggle('lungo', forte.length > 10);
       return h('div', { class: 't-incastro' }, primo, bottone('Dalla galleria', { icona: 'immagini', su: galleria_ }));
     };
-    const piccoli = () => h('div', { class: 'fila' }, bottone(risolto ? 'Aggiungi foto' : 'Scatta ancora', { icona: 'fotocamera', su: scattaOra }),
+    const piccoli = () => h('div', { class: 'fila' }, bottone(ora === 'risolto' ? 'Aggiungi foto' : 'Scatta ancora', { icona: 'fotocamera', su: scattaOra }),
       bottone('Galleria', { icona: 'immagini', su: () => apri(galleria) }));
     cambia(azioni, {
       scatola: () => [bottone('La figura la metto dal computer', { quieto: true, su: () => { senzaScatola = true; disegna(); } }),
@@ -1018,7 +1024,7 @@ function scatta(radice) {
 
 // --- schermata: risolvere --------------------------------------------------------------------------
 
-/** Mentre il computer pensa la figura si riempie, casella dopo casella, quanto è avanti davvero. */
+/** Mentre il computer pensa la figura si riempie, pezzo dopo pezzo, quanto è avanti davvero. */
 function risolvo(radice) {
   const capo = testa(), fase = h('p', { role: 'status' }), barra = avanzamento(), tela = h('canvas', { class: 't-mosaico' });
   metti(radice, capo, h('section', { class: 't-conto' }, h('h1', {}, 'Risolvo il puzzle'), fase, barra),
@@ -1026,36 +1032,48 @@ function risolvo(radice) {
     h('footer', { class: 't-azioni' }, h('p', { class: 'piano' }, 'Puoi posare il telefono: il computer va avanti da solo.'),
       bottone('Ferma', { icona: 'ferma', su: async () => prendi(await api.post(`${base()}/ferma`)) })));
 
-  let im = null, caselle = [], accese = 0, meta = 0, passo = 0, quadro = null;
+  let c = null, pezzi = [], messi = 0, meta = 0, passo = 0;
   async function prepara() {
-    im = await immagine(`${base()}/anteprima.jpg?v=${puzzle.figura?.url || ''}`).catch(() => null);
-    if (!im || !tela.isConnected) return;
-    const { c, l, a } = pulisci(tela), s = Math.min((l - 32) / im.naturalWidth, (a - 32) / im.naturalHeight);
-    const L = im.naturalWidth * s, A = im.naturalHeight * s, x0 = (l - L) / 2, y0 = (a - A) / 2, lato = Math.sqrt((L * A) / 700);
-    const colonne = Math.round(L / lato), righe = Math.round(A / lato);
-    quadro = { c, s, x0, y0, w: L / colonne, a: A / righe };
-    c.globalAlpha = 0.2;
+    const [im, { caso, taglia }] = await Promise.all([immagine(`${base()}/anteprima.jpg?v=${encodeURIComponent(puzzle.figura?.url || '')}`), import('./sagome.js')]);
+    if (!tela.isConnected) return;
+    const p = pulisci(tela), k = Math.min((p.l - 32) / im.naturalWidth, (p.a - 32) / im.naturalHeight);
+    const L = im.naturalWidth * k, A = im.naturalHeight * k, x0 = (p.l - L) / 2, y0 = (p.a - A) / 2, lato = Math.max(18, Math.sqrt((L * A) / 280));
+    const colonne = Math.round(L / lato), righe = Math.round(A / lato), sx = L / colonne / 100, sy = A / righe / 100;
+    const foglio = taglia({ righe, colonne, passo: 100, seme: 4, dritti: ['su', 'giu', 'sinistra', 'destra'] });
+    pezzi = Array.from({ length: righe * colonne }, (_, i) => {
+      const [r, q] = [Math.floor(i / colonne), i % colonne], [x, y] = foglio.centro(r, q), sagoma = new Path2D();
+      sagoma.addPath(new Path2D(foglio.sagoma(r, q)), new DOMMatrix([sx, 0, 0, sy, x0 + x * sx, y0 + y * sy]));
+      return sagoma;
+    });
+    c = p.c;
+    c.globalAlpha = 0.16;
     c.drawImage(im, x0, y0, L, A);
     c.globalAlpha = 1;
-    caselle = Array.from({ length: righe * colonne }, (_, i) => [i % colonne, Math.floor(i / colonne)]);
+    c.lineWidth = 0.75;
+    c.strokeStyle = 'rgb(255 255 255 / 0.1)';
+    for (const sagoma of pezzi) c.stroke(sagoma);
+    c.strokeStyle = 'rgb(28 36 41 / 0.6)';
+    c.fillStyle = c.createPattern(im, 'no-repeat');
+    c.fillStyle.setTransform(new DOMMatrix([k, 0, 0, k, x0, y0]));
     // un ordine a caso ma sempre lo stesso: chi rientra ritrova la figura com'era
-    for (let i = caselle.length - 1, seme = 7; i; i--) {
-      seme = (seme * 16807) % 2147483647;
-      const j = seme % (i + 1);
-      [caselle[i], caselle[j]] = [caselle[j], caselle[i]];
+    const r = caso(7);
+    for (let i = pezzi.length - 1; i; i--) {
+      const j = Math.floor(r() * (i + 1));
+      [pezzi[i], pezzi[j]] = [pezzi[j], pezzi[i]];
     }
-    accese = 0;
+    messi = 0;
     accendi();
   }
   function accendi() {
     cancelAnimationFrame(passo);
-    if (!quadro || !tela.isConnected) return;
-    const { c, s, x0, y0, w, a } = quadro, fino = Math.min(caselle.length, Math.ceil(meta * caselle.length));
-    for (let k = senzaMoto() ? caselle.length : Math.max(2, Math.ceil((fino - accese) / 14)); k && accese < fino; k--) {
-      const [i, j] = caselle[accese++];
-      c.drawImage(im, (i * w) / s, (j * a) / s, w / s, a / s, x0 + i * w, y0 + j * a, w - 0.6, a - 0.6);
+    if (!c || !tela.isConnected) return;
+    const fino = Math.min(pezzi.length, Math.ceil(meta * pezzi.length));
+    for (let n = senzaMoto() ? pezzi.length : Math.max(1, Math.ceil((fino - messi) / 14)); n && messi < fino; n--) {
+      const sagoma = pezzi[messi++];
+      c.fill(sagoma);
+      c.stroke(sagoma);
     }
-    if (accese < fino) passo = requestAnimationFrame(accendi);
+    if (messi < fino) passo = requestAnimationFrame(accendi);
   }
   function lavoro(l) {
     if (!l) return;
@@ -1064,8 +1082,9 @@ function risolvo(radice) {
     meta = Math.max(meta, l.quota);
     accendi();
   }
-  prepara();
-  const gira = conCalma(prepara, 200);
+  const mosaico = () => prepara().catch(() => {});       // senza figura restano il testo e la barra
+  mosaico();
+  const gira = conCalma(mosaico, 200);
   addEventListener('resize', gira);
   tieniAcceso(true);
   return {
@@ -1091,7 +1110,7 @@ function monta(radice) {
   let scelta = null;            // null: il prossimo; altrimenti { casella }, { n } senza posto, { foto: indice }
   let scatto = null;            // la foto di «Che pezzo è?»: { url, larghezza, altezza, pezzi, stato }
   let pensa = null;             // mentre si rifanno i conti dopo un «Non entra»: { n }
-  let detto = null;             // una frase da leggere sopra la foto: { testo, tono, tasto }
+  let detto = null;             // una frase da leggere sopra la foto: { testo, tono }
   let indico = false;           // si sta cercando col dito, sul tavolo, il pezzo che si ha in mano
   let ultimo = '', ultimaVista = '', toccato = 0, chiusa = false, disegno = 0, leggibile = false;
   let visto = !!ricordo.leggi('visto');
@@ -1264,7 +1283,7 @@ function monta(radice) {
 
   function dipingiNota(a) {
     let d = detto;
-    if (!d && !visto && !scelta && !scatto && vista === 'tavolo') d = { testo: 'Cerca sul tavolo il pezzo cerchiato, giralo come lo vedi in alto e mettilo.' };
+    if (!visto && !scelta && !scatto && vista === 'tavolo' && (!d || d.inizio)) d = { testo: `${d ? `${d.testo} ` : ''}Cerca sul tavolo il pezzo cerchiato, giralo come lo vedi in alto e mettilo.` };
     if (indico) d = { testo: leggibile ? 'Adesso tocca il pezzo.' : 'Tocca il punto del tavolo da cui lo hai preso.' };
     else if (!d && a?.foto && a.n == null) d = { testo: 'Si vede male, oppure non è fra i pezzi numerati. Rifai la foto più da vicino.', tono: 'forse' };
     else if (!d && a && a.n != null && a.casella == null) d = { testo: `Per il ${a.n} non ho ancora trovato il posto. Mettilo da parte: torna buono alla fine.`, tono: 'forse' };
@@ -1748,6 +1767,11 @@ function monta(radice) {
     },
     attuale: () => (montato ? attuale() : null),
     mostra: (n) => montato && scegliPezzo(n),
+    /** Il computer ha appena finito di risolvere: si dice com'è andata, una volta. */
+    risolto() {
+      const { sicuri, dubbi, probabili } = puzzle.soluzione, incerti = dubbi + probabili;
+      detto = { testo: `Risolto: ${conta(sicuri)} pezzi sicuri${incerti ? `, ${conta(incerti)} da provare` : ''}.`, inizio: true };
+    },
     smonta() {
       chiusa = true;
       chiudiScatto();
@@ -1878,8 +1902,7 @@ function mostra() {
     schermo.replaceChildren();
     qui = { tipo, id };
     Object.assign(qui, SCHERMATE[tipo](schermo));
-    const s = puzzle?.soluzione;
-    if (prima === 'risolvo' && tipo === 'monta') avviso(`Risolto: ${conta(s.sicuri)} pezzi sicuri${s.dubbi + s.probabili ? `, ${conta(s.dubbi + s.probabili)} da provare` : ''}.`);
+    if (prima === 'risolvo' && tipo === 'monta') qui.risolto();
   }
   document.title = puzzle ? `${puzzle.nome || 'Puzzle'} · Incastro` : 'Incastro';
   qui.aggiorna?.();

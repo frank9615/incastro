@@ -67,7 +67,7 @@ def test_dalle_foto_alla_soluzione(app, passi):
     aspetta(lambda: app.finiti == [FOTO, RACCOLTA, SOLUZIONE], 5)
     assert su_disco(app)["soluzione"] == s
     assert len(app.scena("tavolo")["pezzi"]) == len(app.scena("montato")["caselle"]) == 20
-    assert app.puzzle.file("tavolo").joinpath("di").read_text() == "20"
+    assert json.loads(app.puzzle.file("tavolo").joinpath("tavolo.json").read_text())["pezzi"] == 20
 
 
 def test_la_pagina_sa_sempre_a_che_punto_siamo(app):
@@ -160,7 +160,7 @@ def test_foto_in_piu_a_puzzle_risolto(app, passi):
     assert d["montaggio"] == {"ordine": "righe", "messi": [], "fissi": {}, "vietati": [], "saltati": []}
     assert app.motore.leggi(app.puzzle, "montato") is None
     assert not list(app.puzzle.cartella.glob("montato.*")) and not app.puzzle.file("confronto.pkl").exists()
-    assert app.puzzle.file("tavolo").joinpath("di").read_text() == "30"
+    assert json.loads(app.puzzle.file("tavolo").joinpath("tavolo.json").read_text())["pezzi"] == 30
     assert {f.name for f in app.puzzle.cartella.glob("tavolo*")} == {"tavolo", "tavolo.json"}     # niente resti
     app.motore.risolvi(app.puzzle)
     assert app.fermo()["soluzione"]["messi"] == 30
@@ -347,7 +347,7 @@ def test_un_tavolo_venuto_male_lascia_quello_di_prima(app, passi):
     d = app.puzzle.copia()
     assert d["raccolta"]["stato"] == "errore" and "memoria" in d["raccolta"]["errore"]
     assert len(app.scena("tavolo")["pezzi"]) == 20 == prima["raccolta"]["pezzi"]
-    assert app.puzzle.file("tavolo").joinpath("di").read_text() == "20"
+    assert json.loads(app.puzzle.file("tavolo").joinpath("tavolo.json").read_text())["pezzi"] == 20
     assert not app.puzzle.file("tavolo.nuovo").exists()
 
 

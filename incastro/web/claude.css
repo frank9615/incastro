@@ -1,0 +1,408 @@
+/* Il pannello di Claude. La conversazione cresce dal basso, vicino al campo dove si scrive. Le domande di chi monta
+   stanno su un cartoncino con l'incastro, le risposte sono testo sulla carta. */
+
+.pannello-claude > header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 60px;
+  padding: 8px 10px 8px 18px;
+  border-bottom: 1px solid var(--filo);
+}
+
+.pannello-claude > header > .icona {
+  width: 26px;
+  height: 26px;
+}
+
+.pannello-claude > header > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.pannello-claude h2 {
+  font-size: 17px;
+}
+
+.pannello-claude .compito {
+  color: var(--grafite);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.pannello-claude > header .tondo {
+  display: none;
+}
+
+/* mentre lavora il simbolo respira e un filo corre sotto l'intestazione */
+.pannello-claude.al-lavoro > header > .icona {
+  animation: respira 1.8s ease-in-out infinite;
+}
+
+.pannello-claude.al-lavoro > header::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--claude), transparent) 0 0 / 45% 100% no-repeat;
+  animation: claude-corre 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes claude-corre {
+  from {
+    background-position: -20% 0;
+  }
+
+  to {
+    background-position: 120% 0;
+  }
+}
+
+/* La conversazione ------------------------------------------------------------------------------------ */
+
+.pannello-claude .mezzo {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.pannello-claude .racconto {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.pannello-claude .foglio {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 18px;
+  min-height: 100%;
+  padding: 18px;
+}
+
+.pannello-claude .mezzo > .tondo {
+  position: absolute;
+  bottom: 12px;
+  left: calc(50% - 19px);
+  border-radius: 50%;
+  box-shadow: var(--ombra);
+}
+
+.pannello-claude .voci {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.pannello-claude .voci:empty {
+  display: none;
+}
+
+.pannello-claude .voce {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  justify-items: start;
+}
+
+.pannello-claude .voce:last-child {
+  animation: sale 260ms ease-out;
+}
+
+.pannello-claude .ora {
+  justify-self: center;
+  color: var(--grafite);
+  font-size: 13px;
+}
+
+.pannello-claude .detto {
+  display: grid;
+  gap: 0.65em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.pannello-claude .da-tu .detto {
+  position: relative;
+  justify-self: end;
+  max-width: 88%;
+  margin-right: 5px;
+  padding: 9px 13px;
+  border-radius: var(--giusto);
+  background: var(--cartone);
+}
+
+/* la linguetta, come fra una fase e l'altra */
+.pannello-claude .da-tu .detto::after {
+  content: "";
+  position: absolute;
+  right: -7px;
+  bottom: 11px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: inherit;
+}
+
+.pannello-claude .da-app .detto {
+  padding: 9px 13px;
+  border: 1px solid var(--filo);
+  border-radius: var(--giusto);
+  color: var(--grafite);
+  font-size: 14px;
+}
+
+.pannello-claude .unito {
+  white-space: nowrap;
+}
+
+.pannello-claude .numero {
+  margin: -1px 0;
+}
+
+.pannello-claude .azioni,
+.pannello-claude .vivo {
+  display: grid;
+  gap: 5px;
+  color: var(--grafite);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.pannello-claude :is(.azioni, .vivo) li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pannello-claude :is(.azioni, .vivo) .icona {
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  color: var(--bene);
+}
+
+.pannello-claude .vivo .icona {
+  color: var(--grafite);
+}
+
+.pannello-claude .vivo .adesso {
+  color: var(--inchiostro);
+  animation: sale 240ms ease-out;
+}
+
+.pannello-claude .vivo i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 6px 3px 0;
+  border-radius: 50%;
+  background: var(--claude);
+  animation: respira 1.2s ease-in-out infinite;
+}
+
+.pannello-claude .vivo .dice {
+  color: var(--inchiostro);
+  font-size: 15px;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.pannello-claude .rimando {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--penna);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.pannello-claude .pronte {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.pannello-claude .pronte p {
+  margin-bottom: 6px;
+}
+
+.pannello-claude .pronte h3,
+.pannello-claude .da-fare h3 {
+  font-size: 17px;
+}
+
+.pannello-claude .pronte .bottone {
+  justify-content: flex-start;
+  color: var(--penna);
+  text-align: left;
+}
+
+/* Collegare Claude Code ------------------------------------------------------------------------------- */
+
+.pannello-claude .da-fare {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.pannello-claude .da-fare ol,
+.claude-collega ol {
+  display: grid;
+  gap: 10px;
+  counter-reset: passo;
+}
+
+.pannello-claude .da-fare li,
+.claude-collega li {
+  position: relative;
+  padding-left: 30px;
+  counter-increment: passo;
+}
+
+.pannello-claude .da-fare li::before,
+.claude-collega li::before {
+  content: counter(passo);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 21px;
+  height: 21px;
+  border-radius: 5px;
+  background: var(--cartone);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 21px;
+  text-align: center;
+}
+
+.pannello-claude .comando,
+.claude-collega .comando {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--cartone-scuro);
+  border-radius: var(--stretto);
+  background: var(--foglio);
+  vertical-align: middle;
+}
+
+.pannello-claude .comando {
+  margin: -4px 1px;
+}
+
+.pannello-claude .comando code,
+.claude-collega .comando code {
+  min-width: 0;
+  padding: 0 2px 0 9px;
+  font: 14px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.pannello-claude .comando .bottone,
+.claude-collega .comando .bottone {
+  flex: none;
+  width: 32px;
+  min-height: 28px;
+  border-radius: 5px;
+}
+
+.claude-collega {
+  display: grid;
+  gap: 16px;
+}
+
+.claude-collega .comando {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 8px;
+  padding: 8px 6px 8px 4px;
+}
+
+.claude-collega .comando code {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+/* Dove si scrive, e in fondo le due cose che si toccano di rado ---------------------------------------- */
+
+.pannello-claude .scrive {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 0 12px 12px;
+  padding: 3px;
+  border: 1px solid var(--cartone-scuro);
+  border-radius: 12px;
+  background: var(--foglio);
+}
+
+.pannello-claude .scrive:hover {
+  border-color: var(--grafite);
+}
+
+.pannello-claude .scrive:focus-within {
+  border-color: var(--penna);
+  outline: 3px solid var(--penna-velo);
+}
+
+.pannello-claude textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 4px 8px 11px;
+  border: 0;
+  background: none;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+}
+
+.pannello-claude textarea::placeholder {
+  color: var(--grafite);
+}
+
+.pannello-claude .scrive .bottone {
+  flex: none;
+}
+
+.pannello-claude > footer {
+  display: grid;
+  gap: 2px;
+  padding: 11px 18px 7px;
+  border-top: 1px solid var(--filo);
+  background: var(--cartone);
+}
+
+.pannello-claude > footer .interruttore {
+  gap: 12px;
+  line-height: 1.3;
+}
+
+.pannello-claude > footer small {
+  display: block;
+  color: var(--grafite);
+  font-size: 13px;
+}
+
+/* l'icona cade sotto l'interruttore, le parole sotto le parole */
+.pannello-claude > footer .bottone {
+  justify-self: start;
+  gap: 22px;
+  padding-inline: 10px 14px;
+}
+
+.pannello-claude > footer .bottone:hover {
+  background: var(--cartone-scuro);
+}
+
+@media (max-width: 1100px) {
+  .pannello-claude > header .tondo {
+    display: inline-flex;
+  }
+}

@@ -1,8 +1,8 @@
 """Le immagini che Claude guarda: i pezzi montati a confronto con la figura, i candidati, i pezzi, il tavolo.
 
 Tutto è numerato come lo vede chi monta: pezzi da 1, righe e colonne da 1 in alto a sinistra, e una casella si
-scrive «r9 c13». I pezzi montati si vedono coi colori della stampa, così il confronto con la figura è alla pari.
-Nessuna immagine supera quello che Claude guarda punto per punto: oltre verrebbe rimpicciolita.
+scrive «r9 c13». I pezzi montati si vedono coi colori della stampa, così il confronto con la figura è alla
+pari. Nessuna immagine supera quello che Claude guarda punto per punto: oltre verrebbe rimpicciolita.
 """
 
 from __future__ import annotations
@@ -30,7 +30,8 @@ LATO_MASSIMO, QUADRATINI = 1960, 4700       # Claude guarda le immagini a quadra
 # --- arnesi -----------------------------------------------------------------------------------
 
 def scala_vista(w: float, h: float) -> float:
-    """Di quanto rimpicciolire un'immagine perché Claude la veda com'è, senza che gliela rimpiccioliscano altri."""
+    """Di quanto rimpicciolire un'immagine perché Claude la veda com'è, senza che gliela rimpiccioliscano
+    altri."""
     s = min(1.0, LATO_MASSIMO / max(w, h))
     while np.ceil(w * s / 28) * np.ceil(h * s / 28) > QUADRATINI:
         s *= 0.99
@@ -50,7 +51,8 @@ def _carattere(punti: int) -> ImageFont.FreeTypeFont:
 
 
 def scrivi(img: np.ndarray, scritte: list[tuple], punti: int = 15, bordo: int = 2) -> np.ndarray:
-    """Aggiunge scritte (testo, x, y, colore, ancora), leggibili su qualunque sfondo. Solo lettere senza accenti."""
+    """Aggiunge scritte (testo, x, y, colore, ancora), leggibili su qualunque sfondo. Solo lettere senza
+    accenti."""
     im = Image.fromarray(img)
     d = ImageDraw.Draw(im)
     for testo, x, y, colore, ancora in scritte:
@@ -109,7 +111,8 @@ def figura(puzzle: Puzzle, angoli: np.ndarray | None = None) -> tuple[bytes, flo
 
 
 def angoli_da_vicino(puzzle: Puzzle, angoli: np.ndarray, lato: int = 440) -> bytes:
-    """I quattro angoli ingranditi, coi lati segnati: così si vede se il contorno cade dove finisce la stampa."""
+    """I quattro angoli ingranditi, coi lati segnati: così si vede se il contorno cade dove finisce la
+    stampa."""
     im, q = puzzle.leggi_figura(), np.asarray(angoli, float)
     raggio = 0.055 * np.hypot(*(q[2] - q[0]))
     s = lato / (2 * raggio)
@@ -170,8 +173,8 @@ class Quadro:
 
 @lru_cache(maxsize=4)
 def _tinta(cartella: str, _versione: int, dim: tuple[int, int]) -> np.ndarray | None:
-    """Come passare dai colori delle foto a quelli della stampa: si impara dal puzzle montato, che sta nelle stesse
-    coordinate della figura."""
+    """Come passare dai colori delle foto a quelli della stampa: si impara dal puzzle montato, che sta nelle
+    stesse coordinate della figura."""
     foto, _ = leggi_zona(Path(cartella) / "montato", dim, 0, 0, *dim, 700)
     stampa, _ = leggi_zona(Path(cartella) / "figura", dim, 0, 0, *dim, 700)
     a, b = cf.in_lab(foto).reshape(-1, 3), cf.in_lab(stampa).reshape(-1, 3)
@@ -256,7 +259,8 @@ def confronti(puzzle: Puzzle, caselle: list[int], px: int = 104) -> bytes:
 
 
 def figura_a_caselle(puzzle: Puzzle) -> bytes:
-    """La figura raddrizzata con la griglia delle caselle: serve a dire in che riga e colonna sta un particolare."""
+    """La figura raddrizzata con la griglia delle caselle: serve a dire in che riga e colonna sta un
+    particolare."""
     q = Quadro(puzzle)
     lato = 34
     px = min((LATO_MASSIMO - lato) / (q.colonne * q.passo[0]), (LATO_MASSIMO - lato) / (q.righe * q.passo[1]))
@@ -291,7 +295,8 @@ class Banco:
         return len(self.t["pezzi"])
 
     def posa(self, n: int, A: np.ndarray, dim: tuple[int, int]) -> tuple[np.ndarray, np.ndarray, tuple[slice, slice]]:
-        """Il pezzo numero `n` portato da A (2x3, dai punti del tavolo) in un'immagine `dim`: colori, alfa, dove sta."""
+        """Il pezzo numero `n` portato da A (2x3, dai punti del tavolo) in un'immagine `dim`: colori, alfa,
+        dove sta."""
         p = np.array(self.t["pezzi"][n - 1]["p"], float).reshape(-1, 2)
         o, f = p.min(0) - 6, p.max(0) + 6
         img, z = leggi_zona(self.cartella, self.dim, *o, *(f - o), 4000)
@@ -309,7 +314,8 @@ class Banco:
 
 
 def pezzi(puzzle: Puzzle, numeri: list[int]) -> bytes:
-    """Un foglio di pezzi grandi: quelli che hanno già un posto girati come staranno, gli altri come sul tavolo."""
+    """Un foglio di pezzi grandi: quelli che hanno già un posto girati come staranno, gli altri come sul
+    tavolo."""
     banco = Banco(puzzle)
     dove, tinta = {}, None
     if (puzzle.dati["soluzione"] or {}).get("stato") == "pronta":
@@ -343,7 +349,8 @@ class Posa:
         self.M, self.nodi = pose(ind.forme, self.pezzo, m.giro, m.righe, m.colonne)
 
     def prova(self, casella: int, p: int, giro: int) -> np.ndarray:
-        """Come va mosso il pezzo `p` (dal piano del tavolo) per stare in una casella con quel lato in alto."""
+        """Come va mosso il pezzo `p` (dal piano del tavolo) per stare in una casella con quel lato in
+        alto."""
         r, c = divmod(casella, self.m.colonne)
         nodi = np.array([self.nodi[r, c], self.nodi[r, c + 1], self.nodi[r + 1, c + 1], self.nodi[r + 1, c]])
         a = np.roll(self.ind.forme[p].angoli, -giro, 0)
@@ -424,7 +431,8 @@ PARTI = 6           # il tavolo intero si guarda in sei parti: tre colonne per d
 
 
 def tavolo(puzzle: Puzzle, numeri: list[int] | None = None, parte: int | None = None) -> bytes:
-    """Il tavolo visto dall'alto: tutto, una delle sei parti, o la zona di alcuni pezzi, che sono cerchiati."""
+    """Il tavolo visto dall'alto: tutto, una delle sei parti, o la zona di alcuni pezzi, che sono
+    cerchiati."""
     t = scena(puzzle, "tavolo")
     x, y, w, h = 0.0, 0.0, float(t["larghezza"]), float(t["altezza"])
     P = t["pezzi"]

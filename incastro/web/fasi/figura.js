@@ -174,15 +174,21 @@ export function monta(radice, ctx) {
     mappa = new Mappa(tavolo, { larghezza, altezza, massimo: 8,
       etichetta: 'La foto della scatola. Frecce per spostarsi, più e meno per ingrandire, zero per vederla tutta.',
       strati: [{ id: 'figura', url: () => p.url, livelli: 1, tessera: Math.max(larghezza, altezza), opacita: 1 }] });
+    alta = larghezza < 1.2 * altezza;
     margini();
     mappa.su('vista', disponi);
     immagine.addEventListener('load', () => tavolo.classList.remove('arriva'));
   }
 
-  /** Quanto resta libero attorno alla foto: il posto per la guida, gli attrezzi e mezza maniglia. */
+  let alta = false;             // la foto è più alta che larga, o quasi
+
+  /** Quanto resta libero attorno alla foto: il posto per la guida, gli attrezzi e mezza maniglia. In una finestra
+   *  stretta gli attrezzi stanno di lato se la foto è alta, sotto se è larga: mai sopra a una maniglia. */
   function margini() {
-    mappa?.bordi(STRETTA.matches ? { sopra: 58, destra: 22, sotto: 22, sinistra: 22 }
-      : { sopra: 66, destra: 34, sotto: 70, sinistra: 34 });
+    const stretta = STRETTA.matches;
+    zoom.classList.toggle('di-lato', stretta && alta);
+    mappa?.bordi(!stretta ? { sopra: 66, destra: 34, sotto: 70, sinistra: 34 }
+      : alta ? { sopra: 58, destra: 64, sotto: 22, sinistra: 22 } : { sopra: 58, destra: 22, sotto: 72, sinistra: 22 });
   }
   STRETTA.addEventListener('change', margini);
 

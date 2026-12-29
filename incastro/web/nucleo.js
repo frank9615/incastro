@@ -123,11 +123,11 @@ export function quando(t) {
 
 // --- server --------------------------------------------------------------------------------------
 
-/** Un errore con una frase che si può mostrare così com'è. */
+/** Un errore con una frase che si può mostrare così com'è. `conferma`: basta ripetere la chiamata con `?conferma=1`. */
 export class Errore extends Error {
-  constructor(messaggio, stato = 0) {
+  constructor(messaggio, stato = 0, conferma = false) {
     super(messaggio);
-    this.stato = stato;
+    Object.assign(this, { stato, conferma });
   }
 }
 
@@ -138,7 +138,7 @@ async function _leggi(r) {
   try {
     dati = await r.json();
   } catch { /* risposta senza corpo */ }
-  if (!r.ok) throw new Errore(dati?.errore || `Qualcosa non ha funzionato (codice ${r.status}).`, r.status);
+  if (!r.ok) throw new Errore(dati?.errore || `Qualcosa non ha funzionato (codice ${r.status}).`, r.status, !!dati?.conferma);
   return dati;
 }
 
@@ -179,7 +179,7 @@ export const api = {
           dati = JSON.parse(x.responseText);
         } catch { /* senza corpo */ }
         if (x.status >= 200 && x.status < 300) bene(dati);
-        else male(new Errore(dati?.errore || `Il file non è arrivato (codice ${x.status}).`, x.status));
+        else male(new Errore(dati?.errore || `Il file non è arrivato (codice ${x.status}).`, x.status, !!dati?.conferma));
       };
       segnale?.addEventListener('abort', () => x.abort());
       x.send(file);

@@ -1,0 +1,829 @@
+/* Le foto dei pezzi: a sinistra quello che si guarda, a destra l'elenco e il conto. */
+
+.s-foto .scena {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  container-type: inline-size;
+}
+
+.s-foto .quadro {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.s-foto .visore,
+.s-foto .tela {
+  position: absolute;
+  inset: 0;
+}
+
+.s-foto .tela {
+  opacity: 0;
+  transition: opacity 280ms ease-out;
+}
+
+.s-foto .tela.viva {
+  opacity: 1;
+}
+
+/* l'app sta guardando questa foto: la riga gialla passa e ripassa */
+.s-foto .scansione {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.s-foto .scansione i {
+  position: absolute;
+  inset: 0;
+  border-bottom: 3px solid var(--segno);
+  background: linear-gradient(to top, rgb(255 207 26 / 0.3), transparent 22%);
+  animation: scorre 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes scorre {
+  from {
+    transform: translateY(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s-foto .scansione i {
+    animation: none;
+    background: none;
+    border: 3px solid var(--segno);
+  }
+}
+
+.s-foto .guida {
+  top: 12px;
+  left: 50%;
+  gap: 6px 16px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  min-height: 40px;
+  padding: 5px 14px;
+  transform: translateX(-50%);
+  line-height: 1.3;
+}
+
+.s-foto .guida .bottone {
+  min-height: 30px;
+  width: 30px;
+}
+
+.s-foto .guida .bottone + .bottone {
+  margin-left: -10px;
+}
+
+.s-foto .guida .bottone:last-child {
+  margin-right: -8px;
+}
+
+.s-foto .leggenda {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.s-foto .leggenda i {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 4px;
+}
+
+.s-foto .leggenda.attaccato i {
+  border-color: #ff9d6b;
+}
+
+.s-foto .leggenda.tagliato {
+  color: var(--su-tavolo-piano);
+}
+
+.s-foto .leggenda.tagliato i {
+  border: 1px solid rgb(255 255 255 / 0.5);
+  background: rgb(0 0 0 / 0.5);
+}
+
+.s-foto .cala {
+  position: absolute;
+  z-index: 5;
+  inset: 14px;
+  display: grid;
+  place-items: center;
+  max-width: none;
+  padding: 20px;
+  border: 4px solid var(--segno);
+  border-radius: var(--largo);
+  background: rgb(28 36 41 / 0.78);
+  font-size: 22px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* La striscia dei comandi, uguale a quella della soluzione */
+
+.s-foto .consolle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  height: 62px;
+  padding: 0 14px 0 22px;
+  border-top: 1px solid rgb(255 255 255 / 0.09);
+  background: #1c2428;
+  white-space: nowrap;
+}
+
+.s-foto .consolle .fila {
+  flex-wrap: nowrap;
+}
+
+.s-foto .zoom {
+  gap: 4px;
+}
+
+.s-foto .giri {
+  margin-left: -10px;
+}
+
+.s-foto .giri.sola .bottone {
+  display: none;
+}
+
+.s-foto .giri.sola .quale {
+  text-align: left;
+}
+
+.s-foto .quale {
+  min-width: 11ch;
+  text-align: center;
+  font-weight: 500;
+}
+
+.s-foto .cerca {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.s-foto .cerca > span {
+  margin-right: 6px;
+  font-weight: 500;
+}
+
+.s-foto .cerca input {
+  width: 92px;
+  background: var(--foglio);
+  color: var(--inchiostro);
+  border-color: transparent;
+}
+
+.s-foto .cerca input:focus {
+  outline-color: var(--segno);
+}
+
+/* Il pezzo scelto: il cartoncino col numero scritto a penna */
+
+.s-foto .scheda {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  left: 14px;
+  width: 252px;
+  border-radius: var(--largo);
+  background: var(--cartone) url("../cartone.webp") 0 0 / 384px;
+  color: var(--inchiostro);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.45);
+}
+
+.s-foto .ritaglio {
+  height: 216px;
+  padding: 20px 20px 0;
+}
+
+.s-foto .ritaglio img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgb(24 36 43 / 0.45)) drop-shadow(0 6px 8px rgb(24 36 43 / 0.3));
+}
+
+.s-foto .scheda .detto {
+  display: grid;
+  gap: 6px;
+  padding: 8px 20px 18px;
+}
+
+.s-foto .scheda h2 svg {
+  height: 52px;
+  margin-left: -4px;
+  overflow: visible;
+}
+
+.s-foto .penna {
+  fill: none;
+  stroke: var(--penna);
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.s-foto .scheda .bottone {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: transparent;
+  color: var(--inchiostro);
+}
+
+.s-foto .scheda .bottone:hover {
+  background: rgb(255 255 255 / 0.6);
+}
+
+/* Prima della prima foto -------------------------------------------------------------------------- */
+
+.s-foto .prima {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+
+.s-foto .consigli {
+  display: grid;
+  align-content: center;
+  gap: clamp(18px, 3.4cqi, 38px);
+  min-height: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 26px clamp(20px, 5.4cqi, 72px) 24px;
+}
+
+.s-foto .consigli header {
+  display: grid;
+  gap: 12px;
+}
+
+.s-foto .consigli h1 {
+  font-size: clamp(28px, 5.4cqi, 50px);
+  line-height: 1.06;
+  letter-spacing: -0.025em;
+}
+
+.s-foto .consigli header p {
+  max-width: 36em;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.s-foto .consigli ol {
+  display: grid;
+  gap: 12px clamp(28px, 5cqi, 64px);
+}
+
+.s-foto .consigli li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 284px);
+  align-items: center;
+  gap: 28px;
+}
+
+.s-foto .consigli li > div {
+  display: grid;
+  gap: 6px;
+}
+
+.s-foto .consigli h2 {
+  font-size: 18px;
+}
+
+.s-foto .consigli li p {
+  color: var(--su-tavolo-piano);
+}
+
+.s-foto .consigli svg {
+  width: 100%;
+  overflow: visible;
+}
+
+.s-foto .consigli .alto {
+  margin-block: -14px -6px;
+}
+
+.s-foto .consigli .sotto {
+  fill: rgb(0 0 0 / 0.42);
+}
+
+.s-foto .consigli .filo {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.3);
+  stroke-width: 0.7;
+}
+
+.s-foto .consigli .dorso {
+  fill: #b7c3c7;
+}
+
+.s-foto .consigli .ombra {
+  fill: rgb(0 0 0 / 0.34);
+}
+
+.s-foto .consigli .carta {
+  fill: #f5f7f6;
+}
+
+.s-foto .consigli .segno {
+  fill: none;
+  stroke: var(--penna);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.s-foto .consigli .no .segno {
+  stroke: var(--male);
+}
+
+.s-foto .consigli .fatta {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.85);
+  stroke-width: 1.5;
+}
+
+.s-foto .consigli .comune {
+  fill: rgb(255 207 26 / 0.38);
+}
+
+.s-foto .consigli .raggio {
+  fill: rgb(255 207 26 / 0.05);
+  stroke: rgb(255 207 26 / 0.4);
+  stroke-width: 0.8;
+}
+
+.s-foto .consigli .ora {
+  fill: none;
+  stroke: var(--segno);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.s-foto .consigli .spessore {
+  fill: #0c1113;
+  stroke: #0c1113;
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+
+.s-foto .consigli .telefono {
+  fill: #11181b;
+  stroke: #56666f;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.s-foto .consigli .schermo {
+  fill: var(--tavolo-alto);
+}
+
+.s-foto .consigli .orlo {
+  fill: #8d9ba1;
+}
+
+.s-foto .consigli .fondo {
+  fill: #4b5b64;
+}
+
+.s-foto .consigli .targa {
+  fill: #f5f7f6;
+}
+
+.s-foto .consigli .cifra {
+  fill: var(--penna);
+  font-size: 13px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+@container (min-width: 1040px) {
+  .s-foto .consigli ol {
+    grid-template-columns: 1fr 1fr;
+    gap: 34px clamp(40px, 5cqi, 84px);
+  }
+
+  .s-foto .consigli li {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 14px;
+  }
+
+  .s-foto .consigli li > svg {
+    order: -1;
+    justify-self: start;
+    width: auto;
+    height: 200px;
+  }
+
+  .s-foto .consigli li > .alto {
+    margin-block: 0;
+  }
+}
+
+/* Il pannello ------------------------------------------------------------------------------------- */
+
+.s-foto .pannello > * {
+  flex: none;
+}
+
+.s-foto .vuoto {
+  display: grid;
+  gap: 10px;
+}
+
+.s-foto .vuoto h2 {
+  margin-bottom: 4px;
+}
+
+.s-foto .vuoto p {
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+
+.s-foto .lavoro {
+  display: grid;
+  gap: 9px;
+}
+
+.s-foto .lavoro .fila {
+  flex-wrap: nowrap;
+}
+
+.s-foto .lavoro b {
+  font-weight: 600;
+}
+
+.s-foto .guasti .pila {
+  gap: 6px;
+  min-width: 0;
+}
+
+.s-foto .guasti .fila {
+  margin-top: 4px;
+}
+
+.s-foto .nomi {
+  overflow-wrap: anywhere;
+}
+
+.s-foto .regola {
+  display: grid;
+  gap: 7px;
+}
+
+.s-foto .rilievi {
+  display: grid;
+  border-top: 1px solid var(--filo);
+}
+
+.s-foto .rilievi > div {
+  border-bottom: 1px solid var(--filo);
+}
+
+.s-foto .rilievi p {
+  padding: 0 0 12px;
+}
+
+.s-foto .rilievo {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.s-foto .rilievo b {
+  color: var(--penna);
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.s-foto .rilievo .icona {
+  align-self: center;
+  margin-left: auto;
+  color: var(--penna);
+}
+
+.s-foto .rilievo:hover span {
+  color: var(--penna);
+}
+
+.s-foto .separati {
+  display: grid;
+  gap: 10px;
+}
+
+.s-foto .gruppi {
+  display: grid;
+  border-top: 1px solid var(--filo);
+}
+
+.s-foto .gruppi button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 0;
+  border: 0;
+  border-bottom: 1px solid var(--filo);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* sotto c'è già il filo della sezione che segue */
+.s-foto .gruppi:last-child li:last-child button {
+  border-bottom: 0;
+}
+
+.s-foto .gruppi button:hover {
+  color: var(--penna);
+}
+
+.s-foto .lista {
+  display: grid;
+  gap: 14px;
+}
+
+.s-foto .lista .campi .bottone {
+  padding-inline: 8px;
+}
+
+.s-foto .provini {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: 12px 10px;
+}
+
+.s-foto .provini.poche {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.s-foto .provini li {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.s-foto .provini li > .cifre {
+  color: var(--grafite);
+}
+
+.s-foto .cornice {
+  position: relative;
+}
+
+.s-foto .provino {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
+  border-radius: var(--stretto);
+  background: var(--tavolo);
+  color: var(--su-tavolo-piano);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.s-foto .provino img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity var(--calmo);
+}
+
+.s-foto .provino[aria-pressed="true"] {
+  outline: 3px solid var(--penna);
+  outline-offset: 2px;
+}
+
+.s-foto .provino:focus-visible {
+  outline: 3px solid var(--inchiostro);
+  outline-offset: 2px;
+}
+
+.s-foto .guardo .provino img {
+  opacity: 0.55;
+}
+
+.s-foto .provini .larga {
+  grid-column: 1 / -1;
+  grid-template-columns: 94px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.s-foto .provini .larga > .cifre:empty {
+  display: none;
+}
+
+.s-foto .provini .larga .detto {
+  display: grid;
+  gap: 7px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.s-foto .provini .tavolo .detto {
+  gap: 1px;
+}
+
+.s-foto .provini .tavolo b {
+  font-weight: 600;
+}
+
+.s-foto .forse .detto p {
+  color: var(--forse);
+}
+
+.s-foto .male .detto p {
+  color: var(--male);
+}
+
+.s-foto .provini .detto .bottone {
+  min-height: 30px;
+  padding: 4px 10px;
+}
+
+/* il cestino compare passandoci sopra; nella vista grande c'è sempre */
+.s-foto .cornice > .bottone {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-height: 28px;
+  width: 28px;
+  border-color: transparent;
+  border-radius: var(--stretto);
+  opacity: 0;
+}
+
+.s-foto .cornice:hover > .bottone,
+.s-foto .cornice > .bottone:focus-visible {
+  opacity: 1;
+}
+
+.s-foto .larga .cornice > .bottone {
+  display: none;
+}
+
+.s-foto .sale .provino {
+  cursor: default;
+}
+
+.s-foto .sale .avanzamento {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  background: rgb(255 255 255 / 0.25);
+}
+
+.s-foto .sale .avanzamento > i {
+  background: var(--segno);
+}
+
+.s-foto .sale .nome {
+  overflow: hidden;
+  color: var(--grafite);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.s-foto .pannello > footer {
+  gap: 12px;
+}
+
+.s-foto .conto {
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.s-foto .conto b {
+  color: var(--penna);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.s-foto .da-vedere {
+  color: var(--forse);
+  font-weight: 500;
+}
+
+/* Finestra stretta -------------------------------------------------------------------------------- */
+
+@container (max-width: 640px) {
+  .s-foto .consolle {
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .s-foto .cerca > span {
+    display: none;
+  }
+
+  .s-foto .cerca input {
+    width: 84px;
+  }
+
+  .s-foto .giri {
+    margin-left: 0;
+  }
+
+  .s-foto .consigli li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .s-foto .consigli li > svg {
+    order: -1;
+    max-width: 380px;
+  }
+
+  .s-foto .consigli ol {
+    gap: 30px;
+  }
+
+  .s-foto .guida {
+    font-size: 14px;
+    gap: 4px 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
+@container (max-width: 480px) {
+  /* solo le icone: il nome resta nel titolo */
+  .s-foto .consolle .fila > .bottone:not(.tondo) {
+    width: 38px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+  }
+
+  .s-foto .consolle .fila > .bottone:not(.tondo) .icona {
+    width: 19px;
+    height: 19px;
+  }
+
+  .s-foto .consolle .fila > a.bottone > span {
+    display: none;
+  }
+
+  .s-foto .zoom .bottone:last-child {
+    display: none;
+  }
+
+  .s-foto .quale {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 860px) {
+  .s-foto .scheda {
+    right: 10px;
+    left: 10px;
+    top: 10px;
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    width: auto;
+  }
+
+  .s-foto .ritaglio {
+    height: 104px;
+    padding: 10px 0 10px 12px;
+  }
+
+  .s-foto .scheda .detto {
+    align-content: center;
+    gap: 2px;
+    padding: 10px 44px 10px 14px;
+    font-size: 14px;
+  }
+
+  .s-foto .scheda h2 svg {
+    height: 34px;
+  }
+}
