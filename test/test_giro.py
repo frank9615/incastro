@@ -1,4 +1,4 @@
-"""Il percorso vero, dalle foto al puzzle finito: niente è recitato."""
+"""Quante colonne e quante righe: il conto vero, sugli indizi di pezzi tagliati bene."""
 
 from __future__ import annotations
 
@@ -12,8 +12,6 @@ from .attrezzi import indizi_veri
 
 pytestmark = pytest.mark.lento
 
-
-# --- quante colonne e quante righe -----------------------------------------------------------------
 
 def _senza(ind: soluzione.Indizi, quanti: int, di_bordo: int) -> soluzione.Indizi:
     """Gli indizi se dalle foto mancassero dei pezzi: al bordo la loro parte."""
