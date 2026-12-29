@@ -378,7 +378,7 @@ export function monta(radice, ctx) {
             : g.id === 'vuote' && quanti.avanzati ? 'Il pezzo giusto può essere fra gli avanzati.' : g.testo),
           g.id === 'dubbi' && quanti.dubbi > 0 && claudeSuiDubbi(controlla, c, sa)))),
       () => h('div', { class: 'fila altre' },
-        h('a', { class: 'bottone quieto', href: `${ctx.base}/mappa.pdf`, onclick: preparaGuida }, icona('stampa'), 'Stampa la guida'),
+        h('a', { class: 'bottone quieto', href: `${ctx.base}/mappa.pdf`, download: '', onclick: preparaGuida }, icona('stampa'), 'Stampa la guida'),
         bottone('Risolvi di nuovo', { icona: 'riprova', quieto: true, su: diNuovo })),
       () => h('footer', {}, bottone(m.fatti ? 'Continua a montare' : 'Comincia a montare', { icona: 'indica', forte: true, grande: true, su: () => ctx.vai('montaggio') }),
         m.fatti ? h('p', { class: 'minuto piano' }, `${conta(m.fatti)} di ${conta(m.totale)} già al loro posto.`) : null));

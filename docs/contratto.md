@@ -1,52 +1,20 @@
 # Incastro: accordi fra le parti
 
-Incastro è un'app per computer (Windows prima di tutto, poi Mac) con una pagina per il telefono.
-Si dà la figura del puzzle finito, si fotografano i pezzi sul tavolo (anche in tante foto), e l'app:
-unisce le foto in una sola immagine ad altissima risoluzione, numera i pezzi, trova dove va ognuno e
-guida il montaggio pezzo per pezzo. Claude Code (Opus 5.6, col programma `claude` già installato e
-l'abbonamento dell'utente) legge la scatola, controlla i pezzi dubbi, corregge e risponde in chat.
+Come si parlano il motore, il server, le pagine e Claude: i numeri, l'API, i formati, le funzioni di confine. Che cos'è
+l'app, come si avvia e che cosa fa ogni modulo lo dice il [README](../README.md).
 
 Chi la usa parla italiano, non è un tecnico e ha davanti un tavolo con mille pezzi.
 
-## Regole per chi lavora qui in parallelo
+## Come si lavora qui
 
-- Cartella: `C:\Users\fra\Documents\incastro`. Python: `.venv/Scripts/python.exe` (3.12), sempre con
-  `PYTHONIOENCODING=utf8`. Niente nuove dipendenze senza motivo forte: se serve, `uv add` e dirlo.
-- **Tocca solo i file assegnati a te.** Se per il tuo lavoro serve una modifica altrove, falla solo se è
-  piccola e ovvia (un baco), e scrivila nel resoconto; se è grossa, chiedila nel resoconto.
-- **Prove pesanti a turno.** Tutto ciò che apre foto, lancia processi o usa più di 1 GB passa da
-  `.venv/Scripts/python.exe -m prove.turno python -m ...`, anche i server veri che risolvono e gli script di passaggio:
-  una prova alla volta su tutto il computer, con un tetto a processore e memoria. Mai più prove insieme, mai fuori da lì:
-  il 29/12/2026 così si è bloccato il computer.
-  Il computer è quello di lavoro dell'utente: VS Code non deve mai bloccarsi. Mai chiudere processi che
-  non hai lanciato tu, mai `taskkill` per nome.
-- File temporanei solo in `C:\Users\fra\AppData\Local\Temp\claude\s\377019166603\scratchpad\<tuo nome>\`.
-- I dati di prova stanno in `C:\Users\fra\Documents\incastro-prove` (fuori dal repo: mai copiarli dentro).
-- Commit piccoli, in italiano, solo dei tuoi file (`git add <file>` e `git commit -m "..." -- <file>`), poi
-  `git push`. Se `index.lock` esiste, riprova dopo un secondo. Ultima riga del messaggio:
-  `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. Mai segreti, mai `git rebase`, mai `--force`.
-- Non toccare Kanbo e non pubblicare niente: lo fa chi coordina.
-- Codice come quello che c'è: nomi e commenti in italiano, docstring brevi che dicono il perché, righe fino
-  a 110, `ruff check` pulito. Niente commenti che raccontano la modifica fatta.
-- Testi dell'app: italiano semplice, frasi corte, niente gergo, niente trattini lunghi, niente punti
-  esclamativi a raffica. Ogni errore dice che cosa fare.
-- Onestà: nel resoconto scrivi che cosa hai provato davvero, con i numeri, e che cosa no.
-
-## Chi fa cosa
-
-| Parte | File |
-|---|---|
-| server | `server.py`, `difese.py`, `eventi.py`, `rete.py`, `__main__.py`, `lavoro.py` (e i ritocchi necessari a `motore.py`, `progetto.py`, `guida.py`) |
-| claude | `strumenti.py`, `aiutante.py`, `viste.py`, `claude.py`, `mcp.py` |
-| mappa | `web/mappa.js` |
-| ingresso | `web/inizio.js`, `web/fasi/figura.js`, `web/fasi/foto.js` e i CSS accanto |
-| soluzione | `web/fasi/soluzione.js`, `web/fasi/montaggio.js`, `web/claude.js` e i CSS accanto |
-| telefono | `web/telefono.html`, `web/telefono.js`, `web/telefono.css` |
-| ritaglio | `pezzi.py`, la funzione `giudizio` di `motore.py`, `prove/prova_pezzi.py` |
-| conti | `forma.py`, `mosaico.py`, `raccolta.py`, `confronto.py`, `riferimento.py`, `solutore.py`, `soluzione.py`, `colore.py` |
-| test | `test/` |
-| pacchetto | `impacchetta/`, `README.md`, `stampa.py`, icona |
-| coordinamento | `web/index.html`, `web/app.js`, `web/ossatura.css`, `web/stile.css`, `web/nucleo.js`, `web/icone.js`, `docs/`, `riconosci.py`, `esempio.py` |
+- Nomi e commenti in italiano, docstring brevi che dicono il perché, righe fino a 110 caratteri.
+- I testi dell'app sono in italiano semplice: frasi corte, niente gergo. Ogni errore dice che cosa fare.
+- Niente dipendenze nuove senza un motivo forte: tutto quello che si aggiunge finisce nell'installatore. Prima si guarda
+  la licenza: il pacchetto non contiene niente di GPL.
+- Prima di un commit: `uv run pytest`. I controlli lenti, che rifanno il giro intero, sono a parte: `-m lento`.
+- Le prove in `prove/` aprono decine di foto da 12 megapixel su più processi. Su Windows si lanciano con `prove.turno`, che
+  ne fa girare una sola alla volta, aspetta che il computer sia libero e mette un tetto a processore e memoria.
+- I dati di prova stanno fuori dal progetto, nella cartella `incastro-prove` accanto a questa, e non ci entrano mai.
 
 ## Numeri
 
@@ -136,7 +104,7 @@ Nel server: `riconosci.in_foto(puzzle, motore, dati) -> dict`.
   `messaggi[]`: `{id, da: "tu" | "claude" | "app", testo, quando, azioni: [frasi brevi], pezzi: [numeri]}`.
 - `lavoro`: `{tipo: "foto" | "raccolta" | "soluzione", testo, quota: 0..1, iniziato}` o null.
 
-`Rete`: `{acceso, indirizzo, telefono, qr, avviso}`: `telefono` è l'indirizzo completo da aprire (`http://192.168.1.36:8377/t?k=...`, e in fondo
+`Rete`: `{acceso, indirizzo, telefono, qr, avviso}`: `telefono` è l'indirizzo completo da aprire (`http://192.168.1.20:8377/t?k=...`, e in fondo
 `#/p/<id>` se si è detto quale puzzle),
 `qr` lo stesso come SVG, `avviso` una frase se qualcosa può impedire il collegamento (per esempio una VPN accesa).
 `claude.comando`: la riga da incollare in un terminale per dare il puzzle a una sessione qualsiasi di Claude Code;
@@ -180,7 +148,7 @@ Livello 0 = piena risoluzione, ogni livello dimezza. Le coordinate sono punti de
 Il server non sa niente di Claude, l'aiutante non sa niente di HTTP. Si parlano così:
 
 ```python
-# aiutante.py (parte claude)
+# aiutante.py
 class Aiutante:
     def __init__(self, archivio: Archivio, motore: Motore, evento: Callable[[str, dict], None]): ...
     indirizzo_mcp: str = ""     # lo mette il server quando conosce la porta: "http://127.0.0.1:8377/mcp"
@@ -194,21 +162,21 @@ class Aiutante:
     def lavoro_finito(self, puzzle: Puzzle, tipo: str) -> None: ... # collegata a motore.finito
     def chiudi(self) -> None: ...
 
-# strumenti.py (parte claude)
+# strumenti.py
 def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante) -> ServerMCP: ...
 # il server controlla chiave e provenienza, poi: await mcp.gestisci(richiesta, puzzle=id_oppure_None)
 
-# stampa.py (parte pacchetto)
+# stampa.py
 def guida(puzzle: Puzzle, uscita: Path) -> None: ...        # scrive il PDF; NonPronto se il puzzle non è risolto
 
-# disegni.py (parte server)
+# disegni.py
 def anteprima(puzzle: Puzzle, lato: int = 900) -> bytes: ...
 
 # motore.py: due ganci. `finito` lo collega il server, `occhio` l'aiutante
 motore.finito(puzzle, tipo)                                 # un lavoro è finito bene: "foto", "raccolta", "soluzione"
 motore.occhio(puzzle, U) -> U                               # corregge i costi con quello che Claude ha visto
 
-# esempio.py (coordinamento): i file stanno in incastro/esempio/ e vanno anche nel pacchetto
+# esempio.py: i file stanno in incastro/esempio/ e vanno anche nel pacchetto
 def disponibile() -> bool: ...
 def crea(archivio: Archivio) -> Puzzle: ...                 # come un puzzle appena fotografato: poi si analizza come gli altri
 ```

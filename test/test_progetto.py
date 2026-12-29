@@ -235,7 +235,7 @@ def test_foto_dell_iphone(archivio, nome):
     assert (voce["focale35"], voce["presa"]) == (24.0, "2026:12:28 18:01:02")
     with Image.open(archivio.elenco()[0].foto_file(voce["id"])) as im:
         assert im.format == "JPEG"
-        assert simili(quarti(im), [ROSSO, VERDE, BLU, GIALLO])
+        assert simili(quarti(im), [(220, 30, 30), (30, 200, 40), (30, 60, 220), (240, 220, 30)])
 
 
 def test_heic_rovinata(archivio):
