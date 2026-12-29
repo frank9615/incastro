@@ -13,6 +13,11 @@ le immagini che guarda vanno ad Anthropic.
 Il percorso intero è misurato su tavoli finti: pezzi di puzzle veri, scansionati uno a uno, che un simulatore sparge
 su un tavolo e fotografa con prospettiva, ombre e riflessi. Con le foto di un tavolo vero può andare peggio.
 
+Sui tavoli finti da 1000 pezzi ne mette al posto giusto fra 998 e 1007, e quelli incerti li lascia fuori invece di
+sbagliarli. Va peggio con le grandi zone tutte dello stesso colore e quando manca una buona parte dei pezzi: lì qualche
+pezzo dato per sicuro può essere sbagliato. I pezzi si trovano bene anche in foto vere, ma un puzzle vero intero, dalla
+scatola alla fine, non è ancora stato provato.
+
 ## Com'è fatto
 
 Python 3.12 per i conti e il server, HTML e JavaScript senza framework per le pagine, una finestra di sistema
@@ -23,7 +28,7 @@ Python 3.12 per i conti e il server, HTML e JavaScript senza framework per le pa
 
 | Modulo | Che cosa fa |
 |---|---|
-| `pezzi.py` | trova i pezzi in una foto e ne segue il bordo sotto il pixel |
+| `pezzi.py`, `occhio.onnx` | trova i pezzi in una foto, su qualsiasi tavolo, con una piccola rete neurale allenata su tavoli finti (`prove/allena.py`), e ne segue il bordo sotto il pixel |
 | `mosaico.py` | unisce le foto in un solo piano e ricava da dove è stata scattata ognuna |
 | `raccolta.py` | l'elenco dei pezzi, ognuno una volta sola, con numero, bordo e ritaglio |
 | `forma.py` | angoli e lati di ogni pezzo, e quanto due lati combaciano |
