@@ -58,7 +58,7 @@ def main():
     t = time.time()
     r = raccolta.raccogli(foto)
     t1 = time.time() - t
-    F, K, misura = forma.combacia_tutti([p.contorno for p in r.pezzi], tagli=[p.taglio for p in r.pezzi])
+    F, K, _misura = forma.combacia_tutti([p.contorno for p in r.pezzi], tagli=[p.taglio for p in r.pezzi])
     lavoro.chiudi()
     posti, righe, colonne, quanti = _posti(o.nome, r, F)
     dove = {int(c): (n, int(g)) for n, (c, g) in enumerate(posti) if c >= 0}

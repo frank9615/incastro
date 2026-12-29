@@ -29,6 +29,8 @@ GRADINO = 0.6       # stacco di colore oltre il quale un passaggio vale come tut
 ZONA = 0.20         # peso, per pixel, di "qui c'è tavolo" e "qui c'è cartone"
 FIDUCIA = 2250      # quanto costa allontanarsi di un lato dal contorno dell'occhio (cresce col quadrato)
 SPINTA = 3.0        # quanto conta il colore, dove l'occhio esita
+LONTANO, VICINO = 6.0, 2.5     # di quante deviazioni un colore è di sicuro altro dal tavolo, e di quante è di sicuro tavolo
+POCO = 0.3          # sotto questa quota il fianco di cartone non c'è
 FACCIA, DORSO, NOCCIOLO, FIANCO = range(4)
 
 
@@ -477,7 +479,10 @@ def _rafforza(strati: np.ndarray, distanza: np.ndarray, lato: float) -> None:
     pieno = np.clip(strati[FACCIA] + strati[DORSO], 0.002, 0.998)
     # dove l'occhio esita e il colore non è quello del tavolo, c'è un pezzo
     sicuro = 1 / (1 + (1 - pieno) / pieno * np.exp(-SPINTA * np.clip((distanza - 3) / 2, 0, 1)))
-    k = _chiazze((sicuro > 0.5) & (pieno < 0.5) & (strati[FIANCO] < 0.5), max(3, round(0.1 * lato) | 1))
+    esita = (sicuro > 0.5) & (pieno < 0.5)
+    k = _chiazze(esita & (strati[FIANCO] < 0.5), max(3, round(0.1 * lato) | 1))
+    # nelle fessure strette ci vuole di più: un colore che col tavolo non c'entra niente, e nessun cartone attorno
+    k |= _chiazze(esita & (distanza > LONTANO) & (strati[FIANCO] < POCO), 3)
     strati[FACCIA][k] = np.maximum(strati[FACCIA], sicuro - strati[DORSO])[k]
     # dove il colore è quello del tavolo in mezzo a una stampa tutta diversa, c'è un incavo
     dentro = (strati[NOCCIOLO] > 0.9).astype(np.float32)
@@ -486,7 +491,7 @@ def _rafforza(strati: np.ndarray, distanza: np.ndarray, lato: float) -> None:
     tipica = cv2.GaussianBlur(dentro * np.minimum(distanza, 12), (0, 0), s) / peso
     diversa = cv2.GaussianBlur(dentro * (distanza > 4), (0, 0), s) / peso
     quota = distanza / np.maximum(tipica, 1)
-    k = _chiazze((quota < 0.35) & (diversa > 0.94) & (pieno > 0.5), 3)
+    k = _chiazze((quota < 0.35) & (distanza < VICINO) & (diversa > 0.94) & (pieno > 0.5), 3)
     strati[:3, k] *= np.clip(quota[k], 0, 1)
 
 
