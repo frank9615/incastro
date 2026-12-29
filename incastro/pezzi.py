@@ -136,6 +136,46 @@ def impara_tavolo(bgr: np.ndarray) -> tuple[Tavolo, np.ndarray, np.ndarray]:
     return Tavolo(media_l, inversa_l, scala, maglia, float(m.mean())), x, d
 
 
+def _apri_incavi(m: np.ndarray, d: np.ndarray, tipica: float) -> np.ndarray:
+    """Riapre gli incavi col collo stretto, che ombra e sfocatura avevano chiuso facendone un buco.
+
+    Un buco è un incavo se dentro c'è tavolo, è grande e tondo come una sporgenza e sta subito dietro il
+    bordo. Gli altri sono stampa dello stesso colore del tavolo e restano pieni.
+    """
+    gruppi, n = ndimage.label(m & (d < 4.4))
+    if n == 0:
+        return m
+    lato = np.sqrt(tipica)
+    da_fuori = cv2.distanceTransform(np.pad(m, 1).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    m = m.copy()
+    for k in range(1, n + 1):
+        buco = gruppi == k
+        quanto = buco.sum() / tipica
+        if not 0.010 < quanto < 0.16 or np.median(d[buco]) > 3.2:
+            continue
+        grosso = cv2.distanceTransform(np.pad(buco, 1).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1]
+        collo = da_fuori[buco].min()
+        if collo > 0.20 * lato or np.pi * grosso.max() ** 2 < 0.30 * buco.sum():
+            continue
+        # il collo è la via più corta verso fuori fra quelle che somigliano di più al tavolo
+        q = np.argwhere(buco)[int(da_fuori[buco].argmin())]
+        yy, xx = np.ogrid[:m.shape[0], :m.shape[1]]
+        intorno = (yy - q[0]) ** 2 + (xx - q[1]) ** 2 < (collo + 0.10 * lato) ** 2
+        for soglia in np.arange(3.0, 12.1, 0.5):
+            via, _ = ndimage.label(((d < soglia) & intorno) | buco | ~m, np.ones((3, 3)))
+            unito = via[q[0], q[1]]
+            if (via[~m] == unito).any():
+                break
+        else:
+            y, x = np.unravel_index(int(np.where(~m & intorno, (yy - q[0]) ** 2 + (xx - q[1]) ** 2, 1 << 30).argmin()), m.shape)
+            riga = np.zeros(m.shape, np.uint8)
+            cv2.line(riga, (int(q[1]), int(q[0])), (int(x), int(y)), 1, max(2, round(0.05 * lato)))
+            m &= ~((riga > 0) | buco)
+            continue
+        m &= ~((via == unito) & (intorno | buco))
+    return m
+
+
 def _separa(m: np.ndarray, tipica: float) -> list[tuple[np.ndarray, bool]]:
     """Divide una macchia fatta di più pezzi che si toccano.
 
@@ -246,8 +286,7 @@ def trova(bgr: np.ndarray, misura_px: float | None = None) -> tuple[list[Trovato
     ha_forte = np.zeros(n + 1, bool)
     ha_forte[np.unique(gruppi[forte])] = True
     ha_forte[0] = False
-    m = ha_forte[gruppi]
-    m = ndimage.binary_fill_holes(m)
+    m = ndimage.binary_fill_holes(ha_forte[gruppi])
     # le aperture sul bordo della foto non si chiudono da sole: niente riempimento lì
     m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0
     gruppi, n = ndimage.label(m)
@@ -267,6 +306,7 @@ def trova(bgr: np.ndarray, misura_px: float | None = None) -> tuple[list[Trovato
         y0, x0 = max(sy.start - 3, 0), max(sx.start - 3, 0)
         y1, x1 = min(sy.stop + 3, h), min(sx.stop + 3, w)
         locale = gruppi[y0:y1, x0:x1] == k + 1
+        locale = _apri_incavi(locale, ds[y0:y1, x0:x1], tipica)
         tocca = sy.start <= 1 or sx.start <= 1 or sy.stop >= h - 1 or sx.stop >= w - 1
         parti = _separa(locale, tipica) if aree[k] > 1.55 * tipica else [(locale, False)]
         for parte, forzato in parti:

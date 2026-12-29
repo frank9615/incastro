@@ -22,6 +22,7 @@ from incastro import forma, lavoro, motore, pezzi, raccolta
 from .dati import CARTELLA, carica
 
 BRUTTO = 25         # millesimi di casella: oltre, un lato comincia a somigliare ad altri
+SFORMATO = 0.12     # lati: un incavo tappato o una sporgenza mangiata
 
 
 def distorci(p, k1, W=4032, H=3024):
@@ -133,13 +134,17 @@ def misura(voce: tuple) -> dict:
     r["attaccati"] = sum(x.attaccato for x in T if not x.bordo_foto)
     r["detti"] = sum(bool(getattr(T[di_chi[p]], "dubbio", "")) for p in buoni)
     # il bordo della sagoma, nei due versi: così conta anche una sporgenza mangiata
-    err = np.zeros((len(buoni), 2))
+    err = np.zeros((len(buoni), 3))
     for j, p in enumerate(buoni):
         B = bordo_sagoma(veri[p], sotto[p])[::3]
         c = T[di_chi[p]].contorno
-        e = np.concatenate([cKDTree(B).query(c)[0], cKDTree(c).query(B)[0]])
-        err[j] = np.median(e), np.quantile(e, 0.95)
-    r["bordo"] = [round(float(x), 2) for x in np.median(err, 0)] if len(err) else [0, 0]
+        a, b = cKDTree(B).query(c)[0], cKDTree(c).query(B)[0]
+        e = np.concatenate([a, b])
+        err[j] = np.median(e), np.quantile(e, 0.95), max(np.quantile(a, 0.985), np.quantile(b, 0.985)) / casella
+        if err[j, 2] > SFORMATO:
+            colori[di_chi[p]] = (0, 0, 255)
+    r["bordo"] = [round(float(x), 2) for x in np.median(err[:, :2], 0)] if len(err) else [0, 0]
+    r["sformati"] = int((err[:, 2] > SFORMATO).sum())
     r["casella"] = round(casella)
     # la faccia stampata, tolto lo spessore: è quella che poi si confronta coi vicini
     from .prova_faccia import con_segno
@@ -222,7 +227,7 @@ def vera(voce: tuple) -> dict:
 
 
 COLONNE = (("veri", "veri"), ("presi", "presi"), ("persi", "persi"), ("doppi", "doppi"), ("male", "male"), ("inv.", "inventati"),
-           ("forme", "forme"), ("brutti", "brutti"), ("zitti", "zitti"), ("dubbi", "detti"))
+           ("sform.", "sformati"), ("forme", "forme"), ("brutti", "brutti"), ("zitti", "zitti"), ("dubbi", "detti"))
 
 
 def riga(r: dict, prima: dict | None = None) -> str:
