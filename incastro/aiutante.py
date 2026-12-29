@@ -59,11 +59,8 @@ o un tratto di lato: il lato continua dritto anche lì sotto, e l'angolo è dove
 un'immagine pulita, senza niente attorno al disegno, la figura è tutta l'immagine e gli angoli sono i suoi.
 3. Se la scatola è fotografata storta o di sbieco i quattro angoli non fanno un rettangolo: dai quelli veri, come \
 cadono nella foto, partendo da quello in alto a sinistra del disegno visto dritto.
-4. Chiama imposta_figura con gli angoli e con titolo, marca e pezzi dichiarati che leggi davvero. Guarda i quattro \
-angoli ingranditi che ti rimanda. Se una linea è chiaramente nel posto sbagliato richiamala con gli angoli corretti; \
-al massimo tre chiamate in tutto.
-5. Rispondi in una o due frasi: che cosa hai letto e che hai segnato la figura. Se qualcosa non si capisce, di' che gli \
-angoli si possono spostare a mano nell'app.""",
+4. Chiama imposta_figura con gli angoli e con quello che leggi davvero: titolo, marca, pezzi dichiarati. Se il titolo non c'è, al suo posto metti due o quattro parole che dicono che cosa si vede. Poi guarda i quattro angoli ingranditi che ti rimanda: se una linea è chiaramente nel posto sbagliato richiamala con gli angoli corretti, se è fuori di qualche punto lascia stare. Al massimo tre chiamate in tutto.
+5. Rispondi in una o due frasi corte: che puzzle è e che hai segnato la figura. Solo se non sei sicuro degli angoli aggiungi che si possono spostare a mano nell'app.""",
     CONTROLLO: """\
 IL TUO COMPITO ADESSO: CONTROLLARE I DUBBI
 Il puzzle è risolto, ma di alcune caselle il calcolo non è convinto. Guardale e decidi: il pezzo è giusto, è sbagliato, \
