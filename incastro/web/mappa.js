@@ -2080,7 +2080,8 @@ export class Mappa {
     cancelAnimationFrame(this._atteso);
     this._atteso = 0;
     if (this._finita || !this.l) return;
-    const dt = this._ora ? limita(ora - this._ora, 1, 50) : 16, prima = { ...this.v };
+    // dopo un intoppo non si salta, ma dove i fotogrammi sono pochi un volo dura lo stesso quanto deve
+    const dt = this._ora ? limita(ora - this._ora, 1, 100) : 16, prima = { ...this.v };
     this._quadro = (this._quadro || 0) + 1;
     let ancora = false;
     if (this._moto) {
