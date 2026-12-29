@@ -291,6 +291,14 @@
   animation: s-montaggio-corre 1.2s ease-in-out infinite alternate;
 }
 
+.s-montaggio .corre.vero::after {
+  inset: 0;
+  transform: scaleX(var(--quota));
+  transform-origin: left;
+  transition: transform 0.4s ease-out;
+  animation: none;
+}
+
 @keyframes s-montaggio-respira {
   50% {
     opacity: 0.4;

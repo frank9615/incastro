@@ -17,6 +17,7 @@ const FINEZZE = [[Infinity, 0], [45, 0], [18, 0.02], [6, 0.06]];
 const VELO = [0.045, 0.062, 0.072]; // il velo ha la tinta della scena scura (--tavolo), quasi nera
 const PREDEFINITO = { bordo: 'rgb(255 255 255 / 0.9)', spessore: 1.5 };
 const PICCOLO = 22;         // sotto questo lato sullo schermo i contorni si assottigliano, o coprono i pezzi
+const CORPI = [11, 26];     // il corpo dei numeri, dal più piccolo che si legge al più grande che serve
 
 const limita = (v, basso, alto) => Math.min(Math.max(v, basso), alto);
 const verso = (v, meta, q) => (Math.abs(meta - v) < 0.004 ? meta : v + (meta - v) * q);
@@ -815,15 +816,27 @@ class PittoreGL {
   /** Il carattere è cambiato o è appena arrivato: le cifre si rifanno. */
   carattere(famiglia) {
     this.famiglia = famiglia;
+    this.segni = null;
     this.versioneTesti = -1;
+  }
+
+  /** Disegna i numeri a un corpo prima che servano: farlo mentre si ingrandisce si noterebbe. */
+  inchiostra(corpo) {
+    if (this.versioneTesti !== this.S.versioneTesti) this._componi();
+    if (this.quanti) this._segni(corpo);
+    return true;
   }
 
   /** Che cosa c'è scritto e dove. Le misure sono in cifre, non in punti: ingrandendo non cambia niente. */
   _componi() {
     const gl = this.gl, S = this.S;
-    for (const c of this.corpi.values()) gl.deleteTexture(c.tex);
-    this.corpi.clear();
-    this.segni = [...new Set(S.testi.join(''))].sort();
+    // le cifre ci sono sempre: quelle già disegnate restano buone anche se cambiano i testi
+    const segni = [...new Set(`0123456789${S.testi.join('')}`)].sort();
+    if (segni.join('') !== this.segni?.join('')) {
+      for (const c of this.corpi.values()) gl.deleteTexture(c.tex);
+      this.corpi.clear();
+      this.segni = segni;
+    }
     const g = this._penna(document.createElement('canvas').getContext('2d'), 100);
     // le cifre sono tutte larghe uguali, così i numeri stanno in colonna; gli altri segni quanto serve
     const cifra = g.measureText('0').width;
@@ -1037,6 +1050,10 @@ class Pittore2D {
     this.famiglia = famiglia;
   }
 
+  inchiostra() {
+    return true;
+  }
+
   /** Il contorno di una sagoma, in punti dell'immagine. */
   _via(i) {
     const k = this.q.k, vie = (this.vie[k] ||= []);
@@ -1135,7 +1152,7 @@ class Pittore2D {
       const fine = ((tabella[altro + 1] ? 1 : q.fine) * q.dpr) / q.s, l = tabella[altro] * fine;
       if (!tabella[o + 3]) continue;
       g.lineWidth = l + 2 * fine;
-      g.strokeStyle = tabella[altro + 2] ? 'rgb(255 255 255 / 0.3)' : 'rgb(0 0 0 / 0.3)';
+      g.strokeStyle = `rgb(${tabella[altro + 2] ? '255 255 255' : '0 0 0'} / ${0.3 * tabella[o + 3]})`;
       g.stroke(this._via(i));
       g.lineWidth = l;
       g.strokeStyle = this._tinta(o, this._vivo(i));
@@ -1231,13 +1248,20 @@ export class Mappa {
     this.pittore?.sagome(S);
     this._spogliate = true;
     if (this._manca) this._ripeti(!!prima);
-    // la geometria degli altri ingrandimenti si prepara nei momenti liberi: così il primo volo non inciampa
+    // geometria e numeri delle altre grandezze si preparano nei momenti liberi: il primo volo non inciampa
     const aRiposo = window.requestIdleCallback || ((f) => setTimeout(f, 12));
-    const opere = [false, true].flatMap((pieni) => FINEZZE.map((_, k) => [k, pieni]));
+    const opere = [false, true].flatMap((pieni) => FINEZZE.map((_, k) => () => {
+      const finita = S.passo(k, pieni);
+      if (finita) this.pittore.prepara(k, pieni);
+      return finita;
+    }));
+    for (let c = CORPI[0]; c <= CORPI[1]; c++) {
+      opere.push(() => !this.dpr || this.pittore.inchiostra(Math.round(c * this.dpr)));
+    }
     const prepara = (tempo) => {
       do {
         if (this.S !== S || !this.pittore) return;
-        if (S.passo(...opere[0])) this.pittore.prepara(...opere.shift());
+        if (opere[0]()) opere.shift();
       } while (opere.length && tempo?.timeRemaining() > 8);
       if (opere.length) aRiposo(prepara);
     };
@@ -1956,7 +1980,6 @@ export class Mappa {
         continue;
       }
       if (t.prima) this._libera(t, 'prima');
-      if (t.tex && t.usata < this._quadro - 1) this._libera(t, 'tex');    // non si vede: niente dissolvenza
       if (t.tex) [t.prima, t.attesa] = [t.tex, true];
       t.tex = this.pittore.tessera(im);
       this._memoria = (this._memoria || 0) + t.tex.byte;
@@ -2057,7 +2080,8 @@ export class Mappa {
     cancelAnimationFrame(this._atteso);
     this._atteso = 0;
     if (this._finita || !this.l) return;
-    const dt = this._ora ? limita(ora - this._ora, 1, 50) : 16, prima = { ...this.v };
+    // dopo un intoppo non si salta, ma dove i fotogrammi sono pochi un volo dura lo stesso quanto deve
+    const dt = this._ora ? limita(ora - this._ora, 1, 100) : 16, prima = { ...this.v };
     this._quadro = (this._quadro || 0) + 1;
     let ancora = false;
     if (this._moto) {
@@ -2105,7 +2129,7 @@ export class Mappa {
       k: FINEZZE.findLastIndex(([fino]) => lato <= fino),
       visibili: this._zone(vista), scelte: this._zone(vista, S?.sopra), pesate: this._pesate(vista),
       fine: limita(lato / PICCOLO, 0.3, 1),
-      corpo: Math.round(Math.round(limita(0.3 * lato, 11, 26)) * D), nitide: limita((lato - 28) / 6, 0, 1),
+      corpo: Math.round(Math.round(limita(0.3 * lato, ...CORPI)) * D), nitide: limita((lato - 28) / 6, 0, 1),
     });
     this._disegnata = true;
     this._sfoltisci();
@@ -2117,6 +2141,10 @@ export class Mappa {
     }
     this._ora = ancora ? ora : 0;
     if (ancora) this._chiedi();
+    else {
+      // tutto fermo: le immagini vecchie rimaste sotto a tessere che non si vedono non servono più
+      for (const s of this.strati) for (const t of s.pronte()) if (t.prima) this._libera(t, 'prima');
+    }
   }
 
   /** Le sagome che si vedono, come intervalli di indici: vicine sul tavolo sono vicine anche in elenco. */

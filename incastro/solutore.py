@@ -178,7 +178,8 @@ class Solutore:
         """
         parte = np.clip(self.P / max(self.N, 1), 0.02, 1.0)
         vuota = float(np.clip(np.log(parte / max(1.0 - parte, 1e-9)), -2.0, RARO))
-        u = self.U.reshape(self.N, -1, 4)
+        # sotto zero c'è solo quello che ha visto Claude: vale per dove sta il pezzo, non per lasciarlo fuori
+        u = np.maximum(self.U, 0).reshape(self.N, -1, 4)
         m = u.min((0, 2))
         neutro = m - np.log(np.exp(m[None, :, None] - u).sum((0, 2)))
         return vuota, (RARO + neutro).astype(np.float32)

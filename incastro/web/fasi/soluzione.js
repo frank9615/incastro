@@ -1,7 +1,7 @@
 // La soluzione: da qui si fa risolvere il puzzle, si vedono i pezzi volare al loro posto e poi si guarda com'è
 // andata, un pezzo alla volta se serve.
 
-import { avanzamento, bottone, cambia, conferma, conta, guaio, h, icona, plurale, posto, scrivi } from '../nucleo.js';
+import { avanzamento, bottone, cambia, conferma, conta, guaio, h, icona, numeroPezzo, plurale, posto, scrivi } from '../nucleo.js';
 import { Mappa } from '../mappa.js';
 import { Palco, senzaMoto } from './volo.js';
 import { Ritratto, Tavoletta, colonna, comeGira, riga, ritagliaStrato, zona } from './pezzo.js';
@@ -348,11 +348,12 @@ export function monta(radice, ctx) {
 
   let passi = [];
   function disegnaLavoro() {
+    const elenco = passi.length ? passi : ['Riprendo in mano i pezzi'];     // i primi secondi, prima che il server dica che cosa fa
     riempi(`lavoro|${passi.length}`,
       h('div', { class: 'pila' }, h('h2', {}, 'Sto cercando il posto di ogni pezzo'),
         h('p', { class: 'piano' }, 'Puoi lasciarmi lavorare e tornare fra poco.')),
-      () => h('ol', { class: 'passi-lavoro' }, passi.map((t, i) => h('li', { class: i === passi.length - 1 ? 'ora' : '' },
-        i === passi.length - 1 ? h('i', { class: 'punto' }) : icona('fatto'), h('span', {}, t)))),
+      () => h('ol', { class: 'passi-lavoro' }, elenco.map((t, i) => h('li', { class: i === elenco.length - 1 ? 'ora' : '' },
+        i === elenco.length - 1 ? h('i', { class: 'punto' }) : icona('fatto'), h('span', {}, t)))),
       () => h('footer', {}, bottone('Ferma', { icona: 'ferma', grande: true, su: () => ctx.post('ferma') })));
   }
 
@@ -376,7 +377,7 @@ export function monta(radice, ctx) {
           h('p', { class: 'minuto piano' }, g.id === 'dubbi' && !quanti.dubbi ? 'Nessun pezzo da ricontrollare.' : g.testo),
           g.id === 'dubbi' && quanti.dubbi > 0 && claudeSuiDubbi(controlla, c, sa)))),
       () => h('div', { class: 'fila altre' },
-        h('a', { class: 'bottone quieto', href: `${ctx.base}/mappa.pdf` }, icona('stampa'), 'Stampa la guida'),
+        h('a', { class: 'bottone quieto', href: `${ctx.base}/mappa.pdf`, onclick: preparaGuida }, icona('stampa'), 'Stampa la guida'),
         bottone('Risolvi di nuovo', { icona: 'riprova', quieto: true, su: diNuovo })),
       () => h('footer', {}, bottone(m.fatti ? 'Continua a montare' : 'Comincia a montare', { icona: 'indica', forte: true, grande: true, su: () => ctx.vai('montaggio') }),
         m.fatti ? h('p', { class: 'minuto piano' }, `${conta(m.fatti)} di ${conta(m.totale)} già al loro posto.`) : null));
@@ -387,6 +388,18 @@ export function monta(radice, ctx) {
     if (controlla) return h('p', { class: 'claude-lavora' }, icona('claude'), vivo, bottone('Ferma', { quieto: true, su: () => ctx.post('claude/ferma') }));
     if (!claudePronto()) return h('p', { class: 'minuto piano' }, 'Con Claude collegato li controlla lui. ', h('button', { type: 'button', class: 'rimando', onclick: () => ctx.chiedi() }, 'Come si collega'));
     return bottone('Falli controllare a Claude', { icona: 'claude', disabled: c.stato !== 'fermo', su: () => ctx.post('claude', { compito: 'controllo' }) });
+  }
+
+  /** Il server ci mette qualche secondo a disegnarla e il browser intanto tace: lo dice il bottone, che non ne chiede due. */
+  function preparaGuida(e) {
+    const a = e.currentTarget;
+    if (a.getAttribute('aria-busy')) return e.preventDefault();
+    a.setAttribute('aria-busy', 'true');
+    a.lastChild.textContent = 'Preparo la guida…';
+    setTimeout(() => {
+      a.removeAttribute('aria-busy');
+      a.lastChild.textContent = 'Stampa la guida';
+    }, 8000);
   }
 
   async function diNuovo() {
@@ -428,7 +441,9 @@ export function monta(radice, ctx) {
   function cheCambia(n) {
     const { prima, altre } = novita;
     const primo = n === prima ? `Ho rifatto i conti: per me il ${prima} resta il migliore.` : n ? `Prima qui c’era il ${prima}.` : `Il ${prima} non è più qui, e un altro che ci stia bene non lo trovo.`;
-    return altre.size ? `${primo} ${altre.size === 1 ? 'Si è spostato anche un altro pezzo: ha' : `Si sono spostati anche altri ${altre.size} pezzi: hanno`} il contorno bianco.` : primo;
+    const qui = [...altre].map((k) => scena.caselle[k].n).filter(Boolean);
+    return [primo, qui.length === 1 ? ' È cambiato anche un altro posto, dove ora va il ' : qui.length > 1 && ` Sono cambiati anche altri ${qui.length} posti, dove ora vanno `,
+      qui.slice(0, 6).map((k) => [numeroPezzo(k, () => apri({ casella: scena.caselle.findIndex((c) => c.n === k) }, { porta: true })), ' ']), qui.length > 6 && `e altri ${qui.length - 6}`];
   }
 
   const claudePronto = () => ctx.stato?.claude?.trovato && ctx.stato.claude.accesso;

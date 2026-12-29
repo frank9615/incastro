@@ -53,6 +53,8 @@ export function monta(radice, ctx) {
   let aperta = null;            // quello che c'è in scena: { chiave, tela, mappa, dati, ... }
   let luce = null;              // i pezzi in evidenza sul tavolo: { ids, testo, i }
   let pezzo = null;             // il numero del pezzo aperto
+  let divisi = { versione: 0, gruppi: [] };       // i gruppi separati di questo tavolo
+  let meta = null;              // il gruppo da inquadrare appena il tavolo è aperto
   let smontata = false;
   const arrivate = new Map();   // foto appena salite che il puzzle non ha ancora
   const viste = new Set(), contorni = new Map();
@@ -79,8 +81,13 @@ export function monta(radice, ctx) {
     h('form', { class: 'cerca', onsubmit: trova }, h('span', {}, 'Cerca un pezzo'), cerca,
       h('button', { type: 'submit', class: 'bottone tondo', 'aria-label': 'Cerca', title: 'Cerca' }, icona('cerca'))),
     h('div', { class: 'fila' }, zoom()));
-  const scarica = h('a', { class: 'bottone', download: '', onclick: () => avviso('Preparo l’immagine intera: la prima volta '
-    + 'ci mette qualche secondo.') }, icona('scarica'), h('span', {}));
+  const scarica = h('a', { class: 'bottone', download: '', onclick: (e) => {
+    if (p.raccolta.stato === 'pronta') avviso('Preparo l’immagine intera: la prima volta ci mette qualche secondo.');
+    else {
+      e.preventDefault();
+      avviso('Sto rifacendo il tavolo: l’immagine si scarica appena ho finito.');
+    }
+  } }, icona('scarica'), h('span', {}));
   barraTavolo.lastChild.append(scarica);
 
   const quale = h('span', { class: 'quale cifre' });
@@ -375,7 +382,8 @@ export function monta(radice, ctx) {
   async function apriTavolo(questa) {
     const dati = await ctx.scena('tavolo');
     if (smontata || aperta !== questa) return;
-    Object.assign(questa, { dati, perNumero: new Map(dati.pezzi.map((q) => [q.n, q])), gruppi: gruppi(dati, p.raccolta.gruppi) });
+    Object.assign(questa, { dati, perNumero: new Map(dati.pezzi.map((q) => [q.n, q])) });
+    divisi = { versione: p.raccolta.versione, gruppi: gruppi(dati, p.raccolta.gruppi) };
     const mappa = inScena(questa, { larghezza: dati.larghezza, altezza: dati.altezza, strati: [ctx.strato('tavolo', dati)],
       etichetta: 'Il tavolo intero, coi numeri dei pezzi. Frecce per spostarsi, più e meno per ingrandire, zero per vederlo tutto, '
         + 'invio per aprire il pezzo al centro.' });
@@ -384,7 +392,14 @@ export function monta(radice, ctx) {
       : luce?.insieme.has(q.id) ? { bordo: '#ffcf1a', spessore: 2.5, sopra: true } : { bordo: 'rgb(255 255 255 / 0.4)', spessore: 1 }));
     mappa.su('tocca', ({ id }) => (id == null ? spegni() : apriPezzo(id)));
     if (luce) illumina();
+    else inquadraGruppo();
     disegna();
+  }
+
+  function inquadraGruppo() {
+    if (!meta || !aperta?.dati) return;
+    aperta.mappa.inquadra({ ids: Array.from({ length: meta.a - meta.da + 1 }, (_, i) => meta.da + i), margine: 0.4 });
+    meta = null;
   }
 
   /** Accende questi pezzi sul tavolo e spegne gli altri. */
@@ -497,9 +512,9 @@ export function monta(radice, ctx) {
 
   /** «nel secondo gruppo, in alto a destra» */
   function dove(q) {
-    const g = aperta.gruppi.findIndex((x) => q.n >= x.da && q.n <= x.a);
+    const g = divisi.gruppi.findIndex((x) => q.n >= x.da && q.n <= x.a);
     if (g < 0) return parteDi(q.c, aperta.dati);
-    const x = aperta.dati.pezzi.slice(aperta.gruppi[g].da - 1, aperta.gruppi[g].a).flatMap((y) => [y.c[0]]);
+    const x = aperta.dati.pezzi.slice(divisi.gruppi[g].da - 1, divisi.gruppi[g].a).map((y) => y.c[0]);
     const [a, b] = [Math.min(...x), Math.max(...x)];
     return `nel ${ORDINALI[g] || `${g + 1}º`} gruppo, ${parteDi([q.c[0] - a, q.c[1]], { larghezza: b - a, altezza: aperta.dati.altezza })}`;
   }
@@ -519,7 +534,8 @@ export function monta(radice, ctx) {
     penna.setAttribute('viewBox', `${-15 * lungo} -25 ${30 * lungo} 56`);
     penna.append(cifre);
     cambia(scheda,
-      h('div', { class: 'ritaglio' }, h('img', { src: ctx.pezzo(pezzo, 460), alt: `Il pezzo ${pezzo}`, draggable: 'false' })),
+      h('div', { class: 'ritaglio' }, h('img', { src: ctx.pezzo(pezzo, 460), alt: `Il pezzo ${pezzo}`, draggable: 'false',
+        onerror: (e) => { e.target.hidden = true; } })),
       h('div', { class: 'detto' }, h('h2', { 'aria-label': `Pezzo ${pezzo}` }, penna),
         h('p', {}, `Sul tavolo è ${dove(q)}.`),
         r && h('p', { class: 'minuto' }, h('b', {}, `${r.uno[0].toUpperCase()}${r.uno.slice(1)}. `), r.fare)),
@@ -602,15 +618,16 @@ export function monta(radice, ctx) {
 
   function disegnaGruppi() {
     const n = tavolo() ? p.raccolta.gruppi : 1, voluti = localStorage.getItem(ricordo) === String(n);
-    const g = aperta?.gruppi ?? [], chiave = JSON.stringify([n, voluti, unTavolo, g]);
+    const g = divisi.versione === p.raccolta?.versione ? divisi.gruppi : [], chiave = JSON.stringify([n, voluti, unTavolo, g]);
     separati.hidden = n < 2;
     if (separati.dataset.chiave === chiave) return;
     separati.dataset.chiave = chiave;
     if (n < 2) return;
     const guarda = (x) => () => {
-      sceglie('tavolo');
+      meta = x;
       spegni();
-      aperta?.mappa?.inquadra({ ids: Array.from({ length: x.a - x.da + 1 }, (_, k) => x.da + k), margine: 0.4 });
+      sceglie('tavolo');
+      inquadraGruppo();
     };
     const righe = g.length > 0 && h('ul', { class: 'gruppi' }, g.map((x, i) => h('li', {},
       h('button', { type: 'button', onclick: guarda(x) },
@@ -626,11 +643,10 @@ export function monta(radice, ctx) {
       } }))];
     const rimedio = !voluti && unTavolo && [h('p', {}, 'Allora manca una foto che li unisca: scattane una a metà, '
       + 'con dentro i pezzi sul bordo di tutti e due.'),
-      h('div', { class: 'fila' }, bottone('Dal telefono', { icona: 'telefono', su: () => ctx.telefono() }),
-        bottone('Va bene così', { quieto: true, su: () => {
-          localStorage.setItem(ricordo, String(n));
-          disegnaGruppi();
-        } }))];
+      h('div', { class: 'fila' }, bottone('Va bene così', { su: () => {
+        localStorage.setItem(ricordo, String(n));
+        disegnaGruppi();
+      } }))];
     cambia(separati, h('h3', {}, `${conta(n)} gruppi di pezzi separati`), domanda, rimedio, righe,
       voluti && h('p', { class: 'minuto piano' }, 'Lascia ogni gruppo com’è nelle foto. I numeri vanno di seguito da uno all’altro.'));
   }

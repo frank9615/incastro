@@ -74,6 +74,7 @@ export function monta(radice, ctx) {
   const ritratto = new Ritratto({ lato: 0.46 });
   const cifra = h('strong', { class: 'cifra' }), verso = h('p', { class: 'verso' }), segni = h('div', { class: 'segni' });
   const chi = h('div', { class: 'chi', 'aria-live': 'polite' }, cifra, verso, segni);
+  const corre = h('i', { class: 'corre' }), staFacendo = h('p', { class: 'detto', 'aria-live': 'off' });
   const messo = h('button', { type: 'button', class: 'bottone forte messo', onclick: () => fatto() }, icona('fatto'), h('span', {}, 'Messo'), h('small', {}, 'Invio'));
   const nonEntra_ = bottone('Non entra', { icona: 'vietato', title: 'Non è il suo posto: rifaccio i conti e ti dico chi va lì', su: () => nonEntra() });
   const salta_ = bottone('Non lo trovo', { icona: 'salta', title: 'Lo lasciamo per dopo', su: () => salta() });
@@ -238,6 +239,7 @@ export function monta(radice, ctx) {
     daCapo();
     pensa = { n };
     scelta = { casella };
+    aChePunto(null);
     dipingi();
     try {
       while (coda.length) await new Promise((r) => setTimeout(r, 40));
@@ -246,10 +248,11 @@ export function monta(radice, ctx) {
       if (smontata) return;
       const ora = montato.caselle[casella].n, altre = r.cambiate.filter((k) => k !== casella && montato.caselle[k].n);
       accanto = { caselle: new Set(altre), numeri: new Set() };
-      const inPiu = !altre.length ? '' : altre.length === 1 ? ' Ha cambiato pezzo anche un altro posto: lo vedi in bianco.' : ` Hanno cambiato pezzo anche altri ${altre.length} posti: li vedi in bianco.`;
+      const inPiu = !altre.length ? '' : altre.length === 1 ? ' È cambiato anche un altro posto, dove ora va il ' : ` Sono cambiati anche altri ${altre.length} posti, dove ora vanno `;
       if (!ora) scelta = null;
       detto = ora === n ? { testo: 'Ho rifatto i conti, ma per me è ancora lui. Prova a girarlo.' }
-        : { testo: ora ? `Rimetti il ${n} dov’era e prova questo.${inPiu}` : `Rimetti il ${n} dov’era. Per quel posto non ho altri pezzi: andiamo avanti.${inPiu}` };
+        : { testo: ora ? `Rimetti il ${n} dov’era e prova questo.${inPiu}` : `Rimetti il ${n} dov’era. Per quel posto non ho altri pezzi: andiamo avanti.${inPiu}`,
+          numeri: altre.map((k) => montato.caselle[k].n), quanti: 4 };
     } catch (e) {
       scelta = null;
       guaio(e);
@@ -257,6 +260,13 @@ export function monta(radice, ctx) {
       pensa = null;
       if (!smontata) dipingi();
     }
+  }
+
+  /** Mentre si rifanno i conti: un filo che corre, poi quanto manca davvero appena il server lo dice. */
+  function aChePunto(lavoro) {
+    corre.classList.toggle('vero', !!lavoro?.quota);
+    corre.style.setProperty('--quota', lavoro?.quota || 0);
+    scrivi(staFacendo, lavoro?.testo ? `${lavoro.testo}…` : '');
   }
 
   async function ordina(modo) {
@@ -362,7 +372,7 @@ export function monta(radice, ctx) {
   const comoda = () => Math.max(CASELLA_COMODA, piccola(P.quadro) / 9);
 
   /** Il contorno giallo: spesso, ma non tanto da coprire un pezzo che sullo schermo è largo `lato` punti. */
-  const spesso = (lato) => Math.max(3, Math.min(8, lato / 9));
+  const spesso = (lato) => Math.max(3, Math.min(7, lato / 10.5));
 
   function aspettoTavolo(f) {
     if (f.id === a?.n && a.foto == null) return { bordo: GIALLO, spessore: spesso(vicino.tavolo && !accanto.numeri.size ? piccola(T.quadro) / 6.2 : 0), testo: '', sopra: true };
@@ -555,6 +565,7 @@ export function monta(radice, ctx) {
     banda.classList.toggle('pensa', !!pensa);
     scrivi(verso, pensa ? `Tolgo il ${pensa.n} e rifaccio i conti…` : a.n && a.casella != null ? `${comeGira(a.g)}` : '');
 
+    const mettibile = !a.messo && a.n && a.casella != null;
     const guardo = scelta && !pensa && a.foto == null && c.prossima != null && a.casella !== c.prossima && !a.messo;
     const tono = pensa ? null : a.foto != null && !a.n ? ['forse', 'Non lo riconosco: prova a fotografarlo da solo, più da vicino']
       : !a.n ? ['forse', 'Il pezzo che va qui non è nelle foto'] : a.casella == null ? ['forse', 'È avanzato: non gli trovo un posto']
@@ -564,20 +575,27 @@ export function monta(radice, ctx) {
     if (nuovi !== vistoSegni) {
       vistoSegni = nuovi;
       const n = guardo && montato.caselle[c.prossima].n;
-      cambia(segni, tono && h('span', { class: `stato ${tono[0]}` }, tono[1]), a.foto != null && a.n && a.casella != null && !a.messo && h('p', { class: 'detto' }, 'Il verso è rispetto alla foto.'), detto && !pensa && h('p', { class: 'detto' }, detto.testo,
-        detto.numeri?.slice(0, 10).map((k) => [numeroPezzo(k, (x) => guarda({ n: x })), ' ']), detto.numeri?.length > 10 && `e altri ${detto.numeri.length - 10}`),
-        pensa && h('i', { class: 'corre' }),
+      const quanti = detto?.quanti ?? 10, altri = (detto?.numeri?.length || 0) - quanti;
+      cambia(segni,
+        tono && h('span', { class: `stato ${tono[0]}` }, tono[1]),
+        a.foto != null && mettibile && h('p', { class: 'detto' }, 'Il verso è rispetto alla foto.'),
+        detto && !pensa && h('p', { class: 'detto' }, detto.testo,
+          detto.numeri?.slice(0, quanti).map((k) => [numeroPezzo(k, (x) => guarda({ n: x })), ' ']),
+          altri > 0 && `e altri ${altri}`),
+        pensa && [corre, staFacendo],
         guardo && h('button', { type: 'button', class: 'rimando', onclick: () => guarda({ casella: c.prossima }) }, `Torna al ${n}, che viene prima`));
     }
 
     // le risposte: quelle che hanno senso per questo pezzo
-    const mettibile = !a.messo && a.n && a.casella != null;
     messo.hidden = !mettibile;
     messo.disabled = nonEntra_.disabled = salta_.disabled = !!pensa;
     nonEntra_.parentNode.hidden = !mettibile;
     nonEntra_.lastChild.textContent = a.forse ? 'Non è lui' : 'Non entra';
     salta_.hidden = a.foto != null;             // se l'ho fotografato, l'ho trovato
-    altraAzione = mettibile ? null : a.messo ? togli : a.n && a.casella == null && a.foto == null ? () => ctx.chiedi(`Il pezzo ${a.n} è avanzato: riesci a trovargli un posto?`) : a.foto != null ? () => mano.scegli() : null;
+    altraAzione = mettibile ? null
+      : a.messo ? togli
+        : a.foto != null ? () => mano.scegli()
+          : a.n && a.casella == null ? () => ctx.chiedi(`Il pezzo ${a.n} è avanzato: riesci a trovargli un posto?`) : null;
     altra.hidden = !altraAzione;
     if (altraAzione) cambia(altra, icona(a.messo ? 'torna' : a.foto != null ? 'fotocamera' : 'claude'), a.messo ? 'Toglilo' : a.foto != null ? 'Un’altra foto' : 'Chiedi a Claude dove va');
 
@@ -616,9 +634,10 @@ export function monta(radice, ctx) {
     barra.quota(totale ? quanti / totale : 0);
     for (const [k, t] of Object.entries(tasti)) t.setAttribute('aria-pressed', String(k === ordine));
 
-    // un traguardo appena raggiunto resta scritto per qualche secondo
-    if (prima && quanti > prima.fatti) {
-      const riga_ = manca_.righe.findIndex((n, r) => !n && prima.manca.righe[r]), parte = [0.25, 0.5, 0.75].find((q) => prima.fatti < q * totale && quanti >= q * totale);
+    // un traguardo appena raggiunto resta scritto per qualche secondo; negli ultimi pezzi conta solo quanti ne mancano
+    const resto = totale - quanti;
+    if (prima && quanti > prima.fatti && resto > 24) {
+      const riga_ = manca_.righe.findIndex((n, r) => !n && prima.manca.righe[r]), parte = [0.75, 0.5, 0.25].find((q) => prima.fatti < q * totale && quanti >= q * totale);
       const nuova = !manca_.bordo && prima.manca.bordo ? 'Il bordo è finito' : parte ? { 0.25: 'Un quarto è fatto', 0.5: 'Sei a metà', 0.75: 'Tre quarti fatti: il più è dietro' }[parte]
         : riga_ >= 0 ? `La riga ${riga_ + 1} è finita` : null;
       if (nuova) {
@@ -627,7 +646,7 @@ export function monta(radice, ctx) {
       }
     }
     prima = { fatti: quanti, manca: manca_ };
-    const resto = totale - quanti, r = c.prossima == null ? 0 : Math.floor(c.prossima / C), n = manca_.righe[r];
+    const r = c.prossima == null ? 0 : Math.floor(c.prossima / C), n = manca_.righe[r];
     meta.classList.toggle('festa', !!festa);
     const testo = festa ? festa.testo : !resto ? '' : resto <= 24 ? (resto === 1 ? 'Ne manca uno' : `Ne mancano ${resto}`)
       : ordine === 'bordo' && manca_.bordo ? `Ancora ${manca_.bordo} per finire il bordo` : `Ancora ${n} per finire la riga ${r + 1}`;
@@ -723,7 +742,10 @@ export function monta(radice, ctx) {
   misura.observe(P.quadro);
   const cade = zonaDiRilascio(radice, { su: ([file]) => file && !officina.hidden && apriMano(file), sopra: (si) => T.e.classList.toggle('riceve', si && !officina.hidden) });
 
-  ctx.su('lavoro', (e) => mostraManca.lavoro && !manca.hidden && mostraManca.lavoro(e.lavoro));
+  ctx.su('lavoro', (e) => {
+    if (mostraManca.lavoro && !manca.hidden) mostraManca.lavoro(e.lavoro);
+    if (pensa && e.lavoro) aChePunto(e.lavoro);
+  });
   ctx.su('evidenzia', (e) => {
     if (!montato || officina.hidden || finale) return;
     const validi = e.pezzi.filter((n) => tavolo.pezzi[n - 1]);

@@ -142,6 +142,16 @@
   transform: translateX(-50%);
 }
 
+.s-figura .zoom.di-lato {
+  right: 8px;
+  bottom: 8px;
+  left: auto;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  transform: none;
+}
+
 .s-figura .arrivo {
   z-index: 4;
   background: rgb(28 36 41 / 0.88);
@@ -301,7 +311,7 @@
   border-color: transparent;
 }
 
-/* finestra stretta: la foto prende tutto il posto, gli attrezzi vanno di lato */
+/* finestra stretta: la foto prende tutto il posto */
 @media (max-width: 860px) {
   .s-figura .pannello {
     max-height: 42dvh;
@@ -314,13 +324,7 @@
   }
 
   .s-figura .zoom {
-    right: 8px;
     bottom: 8px;
-    left: auto;
-    flex-direction: column;
-    gap: 2px;
-    padding: 4px;
-    transform: none;
   }
 }
 

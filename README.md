@@ -78,7 +78,8 @@ uv run python -m prove.finto_server --porta 8520 --cartella <cartella con dentro
 
 Le prove in `prove/` misurano un passo alla volta contro la risposta giusta (`prova_pezzi`, `prova_mosaico`,
 `prova_raccolta`, `prova_lati`, `prova_soluzione`, `prova_riconosci`, `prova_motore`, `prova_esempio`); in cima a ogni
-file c'è come si lancia. Sono pesanti: `prove.turno` le mette in fila e aspetta che ci sia memoria libera.
+file c'è come si lancia. Sono pesanti: `prove.turno` ne fa girare una sola alla volta, aspetta che il
+computer sia libero e non le lascia usare più di un quarto del processore e 10 GB di memoria.
 
 I dati di `prove/` stanno fuori dal progetto, nella cartella `incastro-prove` accanto a questa:
 
@@ -101,12 +102,20 @@ powershell -ExecutionPolicy Bypass -File impacchetta\windows.ps1
 ```
 
 Fa tutto da zero in un ambiente suo: il programma con PyInstaller, un controllo del programma appena fatto (processi
-figli, foto, PDF, pagine) e lo zip con l'installatore, in `dist/`. Chi lo riceve estrae lo zip e apre «Installa
-Incastro»: il programma va in `%LOCALAPPDATA%\Programs\Incastro`, senza diritti di amministratore, e si toglie da «App
-installate», dove chiede se cancellare anche i puzzle.
+figli, foto, PDF, pagine, ricerca dei pezzi) e lo zip con l'installatore, in `dist/`. Ci vogliono da uno a tre minuti e
+circa 900 MB, che poi si possono cancellare.
 
-Quando si collega il telefono, Windows chiede se Incastro può usare la rete: va premuto «Consenti». Chi preme
-«Annulla» non viene più interrogato, e l'app gli dice dove rimediare. Il programma non tocca mai le regole da solo.
+Chi lo riceve estrae lo zip e apre «Installa Incastro»: il programma va in `%LOCALAPPDATA%\Programs\Incastro`, senza
+diritti di amministratore, e si toglie da «App installate», dove chiede se cancellare anche i puzzle. Su questo computer
+basta, senza domande:
+
+```
+powershell -ExecutionPolicy Bypass -File dist\Incastro-0.1.0-windows\installa.ps1 -Zitto
+```
+
+Quando si collega il telefono, Windows chiede se Incastro può usare la rete: va premuto «Consenti». Chi chiude la domanda
+senza permetterlo non viene più interrogato, e l'app gli dice dove rimediare. Il programma non tocca mai le regole da
+solo.
 
 **Mac**
 

@@ -4,6 +4,12 @@ import os
 import sys
 from pathlib import Path
 
+# Le librerie dei conti prenderebbero tutti i processori, e il computer si bloccherebbe: gliene bastano pochi.
+# Va deciso qui, prima che qualcuno le apra: dopo non ascoltano più.
+FILI = max(1, min(4, (os.cpu_count() or 4) // 4))
+for _nome in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_nome, str(FILI))
+
 
 def casa() -> Path:
     """Dove stanno i puzzle: nella cartella dati dell'utente, fuori dai documenti."""

@@ -104,7 +104,7 @@ export function monta(radice, ctx) {
     const quanti = ctx.puzzle.raccolta?.pezzi || 0, testo = (t) => conNumeri(t, quanti, (n) => mostra([n]));
     const corpo = m.testo.trim().split(/\n\s*\n/).map((t) => h('p', {}, testo(t)));
     const pezzi = (m.pezzi || []).filter((n) => n <= quanti);
-    return h('li', { class: `voce ${m.da}` },
+    return h('li', { class: `voce da-${m.da}` },
       (!prima || m.quando - prima.quando > STACCO) && h('p', { class: 'ora' }, oraDi(m.quando)),
       h('div', { class: 'detto' }, h('span', { class: 'solo-voce' }, { tu: 'Tu: ', claude: 'Claude: ', app: 'Incastro: ' }[m.da]), corpo),
       m.azioni?.length > 0 && h('ul', { class: 'azioni', 'aria-label': 'Che cosa ha fatto' }, m.azioni.map((a) => h('li', {}, icona('fatto'), h('span', {}, testo(a))))),
@@ -146,7 +146,7 @@ export function monta(radice, ctx) {
     if (s?.stato !== 'pronta') {
       return !p.figura ? ['Come si comincia?', 'Che foto servono?']
         : !p.foto.length ? ['Come faccio delle buone foto?', 'Posso fotografare i pezzi poco alla volta?']
-          : ['Le foto vanno bene?', 'Che cosa manca per risolverlo?'];
+          : ['Le foto vanno bene?', p.raccolta?.stato === 'pronta' ? 'Quali punti saranno i più difficili?' : 'Che cosa manca per risolverlo?'];
     }
     if (dove().fase !== 'montaggio') {
       return [s.dubbi > 0 && { testo: s.dubbi === 1 ? 'Controlla il pezzo dubbio' : `Controlla i ${s.dubbi} pezzi dubbi`, compito: 'controllo' },

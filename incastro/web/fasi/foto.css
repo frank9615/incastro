@@ -423,7 +423,13 @@
 
   .s-foto .consigli li > svg {
     order: -1;
+    justify-self: start;
+    width: auto;
     height: 200px;
+  }
+
+  .s-foto .consigli li > .alto {
+    margin-block: 0;
   }
 }
 
@@ -540,6 +546,11 @@
   background: none;
   text-align: left;
   cursor: pointer;
+}
+
+/* sotto c'è già il filo della sezione che segue */
+.s-foto .gruppi:last-child li:last-child button {
+  border-bottom: 0;
 }
 
 .s-foto .gruppi button:hover {
