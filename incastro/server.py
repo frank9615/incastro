@@ -581,6 +581,8 @@ class Servizio:
                         time.sleep(0.5)
                     if self._versione_di(p, "raccolta") != v:
                         butta(file)
+                if not file.exists():
+                    raise Errore(409, "Il tavolo si sta rifacendo: riprova fra qualche secondo.")
             return file
         file = await run_in_threadpool(fai)
         return FileResponse(file, media_type=TIPI[".jpg"], headers=_scarica(p, "tavolo.jpg") | {"Cache-Control": DA_RIVEDERE})
