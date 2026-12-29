@@ -62,6 +62,9 @@ def senza_claude(monkeypatch):
     """Il Claude Code vero non parte mai: costerebbe, e non risponde due volte uguale."""
     from incastro import claude
     monkeypatch.setattr(claude, "_posti", lambda: iter(()))
+    for k in list(os.environ):          # chi lancia le prove può avere le sue impostazioni, o essere Claude
+        if k.startswith(("CLAUDE", "ANTHROPIC")) or k == "AI_AGENT":
+            monkeypatch.delenv(k)
 
 
 @pytest.fixture

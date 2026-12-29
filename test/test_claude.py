@@ -5,6 +5,7 @@ Mai quello vero: `claude_finto.py` è un programma che parla come lui.
 
 from __future__ import annotations
 
+import os
 import socketserver
 import threading
 import time
@@ -33,7 +34,20 @@ def test_non_installato():
 
 
 def test_installato(claude_finto):
-    assert claude.stato() == {"trovato": True, "versione": "2.1.300", "accesso": True, "abbonamento": "max", "errore": None}
+    assert claude.stato() == {"trovato": True, "versione": "2.1.300", "accesso": True, "piano": "abbonamento Max", "errore": None}
+
+
+@pytest.mark.parametrize("accesso, piano", [
+    ({"authMethod": "claude.ai", "apiProvider": "firstParty", "subscriptionType": "pro"}, "abbonamento Pro"),
+    ({"authMethod": "claude.ai", "apiKeySource": "ANTHROPIC_API_KEY", "subscriptionType": "max"}, "chiave API, a consumo"),
+    ({"authMethod": "third_party", "apiProvider": "bedrock"}, "tramite Amazon Bedrock"),
+    ({"authMethod": "oauth_token", "apiProvider": "firstParty"}, None),
+])
+def test_con_che_si_paga(claude_finto, accesso, piano):
+    """Una chiave API si paga a ogni domanda, e vince sull'abbonamento: chi usa l'app deve vederlo."""
+    claude_finto.accesso({"loggedIn": True} | accesso)
+    s = claude.stato()
+    assert (s["accesso"], s["piano"], s["errore"]) == (True, piano, None)
 
 
 def test_senza_accesso(claude_finto):
@@ -58,20 +72,21 @@ def test_fra_tanti_il_piu_recente(tmp_path, monkeypatch):
     assert claude.trova() == (str(tutti[1]), (2, 1, 300))
 
 
-def test_ambiente_pulito(monkeypatch):
-    """Niente chiavi a pagamento, e niente resti della sessione di Claude da cui è partita l'app."""
-    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "AI_AGENT"):
+def test_ambiente(monkeypatch):
+    """Le scelte di chi usa l'app restano. I resti della sessione di Claude da cui è partita l'app no."""
+    scelte = {"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_BEDROCK"}
+    for k in (*scelte, "CLAUDE_CODE_ENTRYPOINT", "AI_AGENT"):
         monkeypatch.setenv(k, "x")
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "tieni")
+    assert claude.ambiente() == dict(os.environ)
+    monkeypatch.setenv("CLAUDECODE", "1")
     a = claude.ambiente()
-    assert {k for k in a if k.startswith(("ANTHROPIC", "CLAUDE")) or k == "AI_AGENT"} == {"CLAUDE_CONFIG_DIR"}
+    assert {k for k in a if k.startswith(("ANTHROPIC", "CLAUDE")) or k == "AI_AGENT"} == scelte
     assert "PATH" in {k.upper() for k in a}
 
 
 # --- una sessione --------------------------------------------------------------------------------------
 
-def test_una_sessione(claude_finto, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-segreta")
+def test_una_sessione(claude_finto):
     claude_finto.recita([{"pensa": "Vediamo."}, {"dice": "Guardo la scatola."}, {"finisce": "È un cervo: 1000 pezzi."}])
     sentiti = []
     richiesta = "Perché «questo» pezzo?\nE quest'altro: 猫 🧩"
@@ -115,7 +130,7 @@ def test_righe_che_non_si_capiscono(claude_finto):
 @pytest.mark.parametrize("passi, errore, frase", [
     ([{"esce": 1, "errore": "Error: Invalid API key · Please run /login"}], "Please run /login", "non è collegato al tuo account"),
     ([{"esce": 3}], "codice 3", "si è fermato per un errore"),
-    ([{"sbaglia": "Claude AI usage limit reached"}], "limit reached", "limite del tuo abbonamento"),
+    ([{"sbaglia": "Claude AI usage limit reached"}], "limit reached", "limite del tuo account"),
     ([{"sbaglia": "API Error: 529 overloaded_error"}], "529", "troppo occupati"),
     ([{"sbaglia": "API Error: Unable to connect to API (ENOTFOUND)"}], "ENOTFOUND", "internet"),
     ([{"sbaglia": "", "come": "error_max_turns"}], "error_max_turns", "Chiedigli di continuare"),
@@ -128,7 +143,7 @@ def test_quando_va_male(claude_finto, passi, errore, frase):
     assert frase in claude.spiega(e.errore)
 
 
-def test_limite_dell_abbonamento(claude_finto):
+def test_limite_raggiunto(claude_finto):
     riapre = time.time() + 3600
     claude_finto.recita([{"limite": riapre}, {"sbaglia": "You've hit your limit"}])
     e = lavoro().esegui()

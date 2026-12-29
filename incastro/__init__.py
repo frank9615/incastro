@@ -1,8 +1,14 @@
 """Incastro: risolve i puzzle dalle foto dei pezzi e guida a montarli."""
 
+import importlib.metadata
 import os
 import sys
 from pathlib import Path
+
+try:
+    VERSIONE = importlib.metadata.version("incastro")
+except importlib.metadata.PackageNotFoundError:
+    VERSIONE = "0.0.0"
 
 # Le librerie dei conti prenderebbero tutti i processori, e il computer si bloccherebbe: gliene bastano pochi.
 # Va deciso qui, prima che qualcuno le apra: dopo non ascoltano più.

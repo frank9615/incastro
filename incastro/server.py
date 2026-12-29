@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import gzip
-import importlib.metadata
 import json
 import logging
 import math
@@ -34,7 +33,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
-from . import disegni, esempio, guida, lavoro, rete, riconosci, stampa, strumenti, tavolo
+from . import VERSIONE, disegni, esempio, guida, lavoro, rete, riconosci, stampa, strumenti, tavolo, uscite
 from .aiutante import Aiutante
 from .difese import Difese, da_qui
 from .eventi import Eventi
@@ -44,10 +43,6 @@ from .progetto import Archivio, FotoIllegibile, Puzzle, butta, casa, leggi_dati,
 log = logging.getLogger("incastro.server")
 
 WEB = Path(__file__).parent / "web"
-try:
-    VERSIONE = importlib.metadata.version("incastro")
-except importlib.metadata.PackageNotFoundError:
-    VERSIONE = "0.0.0"
 IMMAGINE_MASSIMA = 60           # MB
 FOTO_MASSIME = 200              # per puzzle
 CORPO_MASSIMO = 1_000_000       # byte di una richiesta JSON
@@ -68,6 +63,7 @@ _RACCOLTA = ("stato", "pezzi", "bordo", "gruppi", "avvisi", "larghezza", "altezz
 _SOLUZIONE = ("stato", "righe", "colonne", "messi", "sicuri", "probabili", "dubbi", "vuote", "avanzati", "angoli",
               "figura_riconosciuta", "versione", "errore")
 _MESSAGGIO = ("id", "da", "testo", "quando", "azioni", "pezzi")
+_IMPOSTABILI = {"claude_da_solo": bool, "avvisa_versioni": bool, "versione_saltata": str}
 
 
 class Errore(Exception):
@@ -89,6 +85,7 @@ class Servizio:
         self.archivio = Archivio(self.cartella)
         self.motore = Motore(self.archivio, self.eventi.manda)
         self._impostazioni = self._leggi_impostazioni()
+        self.uscite = uscite.Uscite(self._impostazioni, self._scrivi_impostazioni)
         self.chiave: str = self._impostazioni["chiave"]
         self.chiave_mcp: str = self._impostazioni["chiave_mcp"]
         self.aiutante = (aiutante or Aiutante)(self.archivio, self.motore, self.eventi.manda)
@@ -123,12 +120,17 @@ class Servizio:
             assert isinstance(dati, dict)
         except (OSError, ValueError, AssertionError):
             dati = {}
-        completi = {"chiave": secrets.token_urlsafe(16), "chiave_mcp": secrets.token_urlsafe(24), "claude_da_solo": True} | dati
+        base = {"chiave": secrets.token_urlsafe(16), "chiave_mcp": secrets.token_urlsafe(24), "claude_da_solo": True,
+                **uscite.IMPOSTAZIONI}
+        completi = base | {k: v for k, v in dati.items() if k not in base or type(v) is type(base[k])}
         if completi != dati:
             scrivi_json(file, completi)
             with contextlib.suppress(OSError):
                 file.chmod(0o600)
         return completi
+
+    def _scrivi_impostazioni(self) -> None:
+        scrivi_json(self.cartella / "impostazioni.json", self._impostazioni)
 
     @contextlib.asynccontextmanager
     async def vita(self, app: Starlette) -> AsyncIterator[None]:
@@ -139,6 +141,7 @@ class Servizio:
             yield
         finally:
             veglia.cancel()
+            self.uscite.chiudi()
             lavoro.tieni_sveglio(False)
             self.eventi.chiudi()
             await self.telefono.spegni()
@@ -150,6 +153,7 @@ class Servizio:
             butta(f)
         self.archivio.pulisci()
         self.motore.riprendi(tra=3)     # prima si apre la finestra, poi si torna al lavoro
+        self.uscite.comincia(lambda: self.eventi.manda("stato", {}))
 
     async def _veglia(self) -> None:
         while True:
@@ -219,8 +223,10 @@ class Servizio:
         claude = dict(self.aiutante.stato())
         if not qui:
             claude.pop("comando", None)     # contiene una chiave che vale solo da questo computer
-        return {"versione": VERSIONE, "puzzle": [self.scheda(p) for p in self.archivio.elenco()], "claude": claude,
-                "rete": self._rete(qui), "impostazioni": {"claude_da_solo": self.aiutante.da_solo},
+        nuova = self.uscite.da_dire() if qui else None
+        return {"versione": VERSIONE, "nuova": nuova and {"versione": nuova, "pagina": uscite.PAGINA},
+                "puzzle": [self.scheda(p) for p in self.archivio.elenco()], "claude": claude, "rete": self._rete(qui),
+                "impostazioni": {k: self._impostazioni[k] for k in ("claude_da_solo", "avvisa_versioni")},
                 "telefoni": self.eventi.telefoni, "esempio": esempio.disponibile()}
 
     def _rete(self, qui: bool, puzzle: str | None = None) -> dict:
@@ -317,10 +323,12 @@ class Servizio:
 
     async def imposta(self, r: Request) -> Response:
         c = await _oggetto(r)
-        if not isinstance(c.get("claude_da_solo"), bool):
+        if not c or not all(type(v) is _IMPOSTABILI.get(k) for k, v in c.items()) \
+                or not uscite.FORMA.fullmatch(c.get("versione_saltata", VERSIONE)):
             raise Errore(400, "Questa impostazione non esiste.")
-        self._impostazioni["claude_da_solo"] = self.aiutante.da_solo = c["claude_da_solo"]
-        await run_in_threadpool(scrivi_json, self.cartella / "impostazioni.json", self._impostazioni)
+        self._impostazioni.update(c)
+        self.aiutante.da_solo = self._impostazioni["claude_da_solo"]
+        await run_in_threadpool(self._scrivi_impostazioni)
         self.eventi.manda("stato", {})
         return await self.stato(r)
 

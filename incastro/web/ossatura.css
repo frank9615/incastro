@@ -6,7 +6,8 @@
 
 @keyframes respira {
   50% {
-    transform: rotate(45deg) scale(0.82);
+    transform: scale(0.82);
+    opacity: 0.55;
   }
 }
 

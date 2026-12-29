@@ -431,6 +431,33 @@
   border-radius: 5px;
 }
 
+/* Una versione nuova, e il piede --------------------------------------------------------------- */
+
+.s-inizio .uscita {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 18px var(--margine);
+  padding: 8px 8px 8px 16px;
+  background: var(--foglio);
+}
+
+.s-inizio .piede {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 28px;
+  margin: 0 var(--margine);
+  padding: 16px 0 28px;
+  border-top: 1px solid var(--cartone-scuro);
+  color: var(--grafite);
+  font-size: 13px;
+}
+
+.s-inizio .piede span:last-child {
+  margin-left: auto;
+}
+
 /* Un'immagine che sta per cadere sulla pagina ---------------------------------------------------- */
 
 .s-inizio .cala {
