@@ -37,19 +37,22 @@ Chi la usa parla italiano, non è un tecnico e ha davanti un tavolo con mille pe
 | server | `server.py`, `rete.py`, `__main__.py` (e i ritocchi necessari a `motore.py`, `progetto.py`, `guida.py`) |
 | claude | `strumenti.py`, `aiutante.py`, `viste.py`, `claude.py`, `mcp.py` |
 | mappa | `web/mappa.js` |
-| ingresso | `web/inizio.js`, `web/fasi/figura.js`, `web/fasi/foto.js` |
-| soluzione | `web/fasi/soluzione.js`, `web/fasi/montaggio.js`, `web/claude.js` |
+| ingresso | `web/inizio.js`, `web/fasi/figura.js`, `web/fasi/foto.js` e i CSS accanto |
+| soluzione | `web/fasi/soluzione.js`, `web/fasi/montaggio.js`, `web/claude.js` e i CSS accanto |
 | telefono | `web/telefono.html`, `web/telefono.js`, `web/telefono.css` |
 | ritaglio | `pezzi.py`, la funzione `giudizio` di `motore.py`, `prove/prova_pezzi.py` |
 | conti | `forma.py`, `mosaico.py`, `raccolta.py`, `confronto.py`, `riferimento.py`, `solutore.py`, `soluzione.py`, `colore.py` |
 | test | `test/` |
 | pacchetto | `impacchetta/`, `README.md`, `stampa.py`, icona |
-| coordinamento | `web/index.html`, `web/stile.css`, `web/nucleo.js`, `docs/` |
+| coordinamento | `web/index.html`, `web/app.js`, `web/ossatura.css`, `web/stile.css`, `web/nucleo.js`, `web/icone.js`, `docs/` |
 
 ## Numeri
 
 - I **pezzi** per chi usa l'app partono da 1, nell'ordine di lettura sul tavolo. Nel codice Python gli
   indici partono da 0 (`numero = indice + 1`).
+- **Il numero vale finché il pezzo resta dov'era nella foto.** Chi usa l'app lo deve sapere prima di fotografare: dopo le foto
+  i pezzi non si spostano, se non per metterli nel puzzle. Se il tavolo è piccolo si lavora a vassoi: ogni vassoio fotografato
+  per conto suo e lasciato com'è. Se qualcosa si sposta c'è `riconosci`.
 - Le **caselle** del puzzle finito partono da 0, per righe, da in alto a sinistra: `casella = riga * colonne + colonna`.
   Nei testi si scrive «riga 3, colonna 12», contando da 1.
 - `giro`: quale lato del pezzo sta in alto (0..3). `sicurezza`: 0 vuota, 1 dubbio, 2 probabile, 3 sicuro.
@@ -86,10 +89,17 @@ Tutto sulla stessa origine. Ogni richiesta porta la chiave: cookie `incastro`, o
 | `GET /api/puzzle/{id}/tavolo.jpg` | | l'immagine unica intera (scaricamento) |
 | `GET /api/puzzle/{id}/mappa.pdf` | | la guida da stampare |
 | `POST /api/puzzle/{id}/montaggio` | `{azione, casella?, caselle?, modo?}` | `{puzzle: Puzzle, cambiate: [casella]}` |
+| `POST /api/puzzle/{id}/riconosci` | i byte di una foto nuova, di uno o più pezzi | `{larghezza, altezza, pezzi: [{p, c, n, s, casella, g}]}` (pochi secondi) |
 | `POST /api/puzzle/{id}/claude` | `{testo}` oppure `{compito: "scatola" \| "controllo"}` | `Puzzle` |
 | `POST /api/puzzle/{id}/claude/ferma` | `{}` | `Puzzle` |
 | `GET /api/eventi` | | flusso SSE |
 | `POST /mcp`, `POST /mcp/{id}` | MCP, `Authorization: Bearer` | strumenti per Claude, solo da questo computer |
+
+`riconosci` risponde a «che pezzo è?»: durante il montaggio i pezzi si spostano, e il numero vale solo per il posto in cui
+stavano. Si fotografa quello che si ha in mano (o un mucchietto sparso) e ogni pezzo riprende il suo numero. `p` e `c` sono in
+punti di quella foto (già dritta secondo l'EXIF, larga `larghezza`), `n` null se non è fra i pezzi numerati, `s` 3 sicuro o 1
+dubbio, `casella` null se quel pezzo non ha un posto, `g` di quanti gradi orari va girato rispetto a come sta in quella foto.
+Nel server: `riconosci.in_foto(puzzle, motore, dati) -> dict`.
 
 `azione` del montaggio: `messo`, `tolto`, `non_entra` (vieta quel pezzo lì e ricalcola: qualche secondo),
 `salta` (non lo trovo: torna alla fine), `ordine` con `modo: "bordo" | "righe"`, `azzera`.
@@ -199,13 +209,30 @@ Le funzioni pesanti (`motore.ricalcola`, `motore.caldo`, `viste.*`, `anteprima`)
 Percorsi della pagina: `#/` elenco, `#/p/<id>/figura`, `/foto`, `/soluzione`, `/montaggio`.
 
 Niente framework e niente passaggi di costruzione: moduli ES, CSS a mano, tutto servito dall'app (nessuna
-risorsa da internet: deve andare anche senza rete). `web/nucleo.js` ha lo stato, le chiamate, gli eventi e i
-pezzi comuni; `web/stile.css` i colori, i caratteri e i componenti. Leggerli prima di scrivere una schermata:
-si usano quelli, non se ne inventano altri.
+risorsa da internet: deve andare anche senza rete). Prima di scrivere una schermata leggere per intero `web/stile.css`
+(colori, carattere, bottoni, campi, `numero`, `stato`, `nota`, `banco`, `scena`, `pannello`, `attrezzi`, `al-centro`),
+`web/nucleo.js` (`h`, `icona`, `bottone`, `numeroPezzo`, `avanzamento`, `api`, `avviso`, `guaio`, `dialogo`, `conferma`,
+`conta`, `plurale`, `posto`, `quando`) e `web/app.js` (testata, fasi, pannello di Claude, telefono): si usano quelli, non
+se ne inventano altri. Le icone sono in `web/icone.js` (Phosphor, licenza MIT, nomi italiani): se ne manca una si prende
+da lì e si aggiunge.
+
+Il senso dei colori: il blu della penna è ciò che si preme; il giallo del segnale sta solo sulle foto e indica una cosa
+alla volta, quella da guardare adesso; attorno alle foto il fondo è scuro e neutro; il resto è il cartone grigio
+azzurro del dorso dei pezzi. I numeri dei pezzi si scrivono sempre con `numeroPezzo`.
 
 Ogni schermata è un modulo con `export function monta(radice, ctx)` che riempie `radice` e restituisce
-`{aggiorna(puzzle), smonta()}`. `aggiorna` arriva a ogni cambiamento: non deve ricostruire tutto né far perdere
-la posizione o quello che si sta scrivendo.
+`{aggiorna(puzzle), smonta()}`. `aggiorna` arriva subito dopo `monta` e poi a ogni cambiamento: non deve ricostruire tutto
+né far perdere la posizione o quello che si sta scrivendo. Il suo CSS sta nel file accanto (stesso nome, già collegato in
+`index.html`) e ogni regola comincia con la classe della schermata: `.s-inizio`, `.s-figura`, `.s-foto`, `.s-soluzione`,
+`.s-montaggio`, `.pannello-claude`.
+
+`ctx` ha: `puzzle` e `stato` (sempre gli ultimi), `base`, `get/post/put/del/carica` relative al puzzle (se la risposta è un
+`Puzzle` la pagina si aggiorna da sola), `scena('tavolo' | 'montato')`, `strato(nome, scena)` pronto per la mappa,
+`pezzo(n, px)` l'indirizzo del ritaglio, `vai(fase)`, `su('lavoro' | 'claude' | 'evidenzia', fn)` che si toglie da solo,
+`evidenzia([numeri])`, `chiedi(testo)`, `telefono()`. Gli avanzamenti arrivano solo con `su('lavoro')`; `aggiorna` arriva
+quando un lavoro comincia o finisce. L'elenco iniziale riceve invece `{stato, api, telefono}` e `aggiorna(stato)`.
+
+Se per arrivare a una fase manca qualcosa la schermata si apre lo stesso e dice che cosa manca e dove farlo.
 
 ### Mappa
 

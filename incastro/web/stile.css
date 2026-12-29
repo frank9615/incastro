@@ -1,0 +1,1012 @@
+/* Incastro: colori, carattere e componenti comuni.
+
+   L'idea: il dorso grigio azzurro dei pezzi, la penna blu con cui ci si scrive il numero, il
+   segnale giallo che dice dove guardare. Il blu è tutto ciò che si preme. Il giallo sta solo sulle
+   foto e indica una cosa alla volta. Attorno alle foto il fondo è scuro e neutro, così i colori dei
+   pezzi si giudicano bene. */
+
+@font-face {
+  font-family: "Rubik";
+  src: url("caratteri/rubik.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: block;
+}
+
+:root {
+  --cartone: #dde3e4;
+  --cartone-scuro: #c5cfd1;
+  --carta: #f5f7f6;
+  --foglio: #ffffff;
+  --inchiostro: #18242b;
+  --grafite: #53626a;
+  --filo: #c9d2d4;
+
+  --penna: #2342c9;
+  --penna-scura: #1a329c;
+  --penna-velo: #e3e8fb;
+
+  --segno: #ffcf1a;
+  --su-segno: #241c00;
+
+  --tavolo: #222b30;
+  --tavolo-alto: #303b41;
+  --su-tavolo: #eef2f2;
+  --su-tavolo-piano: #aebabf;
+
+  --bene: #1a7550;
+  --bene-velo: #dcefe6;
+  --forse: #8f5400;
+  --forse-velo: #fbe9c6;
+  --male: #b63325;
+  --male-velo: #f9deda;
+
+  --claude: #d97757;
+
+  --testo: "Rubik", "Segoe UI", system-ui, sans-serif;
+
+  --stretto: 6px;
+  --giusto: 10px;
+  --largo: 14px;
+
+  --ombra: 0 1px 2px rgb(24 36 43 / 0.14), 0 10px 28px rgb(24 36 43 / 0.18);
+  --svelto: 140ms ease-out;
+  --calmo: 280ms cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--cartone) url("cartone.webp") 0 0 / 384px;
+  color: var(--inchiostro);
+  font: 400 15px/1.45 var(--testo);
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+h1 {
+  font-size: 30px;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.008em;
+  text-wrap: balance;
+}
+
+h3 {
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+p {
+  text-wrap: pretty;
+  max-width: 62ch;
+}
+
+a {
+  color: var(--penna);
+}
+
+img,
+svg,
+canvas {
+  display: block;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 3px solid var(--penna);
+  outline-offset: 2px;
+}
+
+.scuro :focus-visible,
+.scena :focus-visible {
+  outline-color: var(--segno);
+}
+
+::selection {
+  background: var(--penna);
+  color: #fff;
+}
+
+.piano {
+  color: var(--grafite);
+}
+
+.minuto {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.cifre {
+  font-variant-numeric: tabular-nums;
+}
+
+.solo-voce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.icona {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  fill: currentColor;
+}
+
+.icona.claude {
+  fill: var(--claude);
+}
+
+/* Bottoni ------------------------------------------------------------------------------------ */
+
+.bottone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 14px;
+  border: 1px solid var(--cartone-scuro);
+  border-radius: var(--giusto);
+  background: var(--foglio);
+  color: var(--inchiostro);
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--svelto), border-color var(--svelto), color var(--svelto), transform var(--svelto);
+}
+
+.bottone:hover {
+  border-color: var(--grafite);
+}
+
+.bottone:active {
+  transform: translateY(1px);
+}
+
+.bottone.forte {
+  background: var(--penna);
+  border-color: var(--penna);
+  color: #fff;
+}
+
+.bottone.forte:hover {
+  background: var(--penna-scura);
+  border-color: var(--penna-scura);
+}
+
+.bottone.quieto {
+  background: transparent;
+  border-color: transparent;
+  color: var(--penna);
+}
+
+.bottone.quieto:hover {
+  background: var(--penna-velo);
+}
+
+.bottone.pericolo {
+  color: var(--male);
+}
+
+.bottone.pericolo:hover {
+  background: var(--male-velo);
+  border-color: var(--male);
+}
+
+.bottone.grande {
+  min-height: 48px;
+  padding: 11px 22px;
+  font-size: 17px;
+}
+
+/* solo icona: vuole sempre aria-label e title */
+.bottone.tondo {
+  width: 38px;
+  padding: 0;
+}
+
+.bottone[aria-pressed="true"],
+.bottone[aria-expanded="true"] {
+  background: var(--penna-velo);
+  border-color: var(--penna);
+  color: var(--penna-scura);
+}
+
+.bottone:disabled,
+.bottone[aria-disabled="true"] {
+  background: transparent;
+  border-color: var(--filo);
+  color: var(--grafite);
+  opacity: 0.65;
+  cursor: default;
+  transform: none;
+}
+
+.scuro .bottone {
+  background: var(--tavolo-alto);
+  border-color: transparent;
+  color: var(--su-tavolo);
+}
+
+.scuro .bottone:hover {
+  background: #3f4c53;
+}
+
+.scuro .bottone.forte {
+  background: var(--segno);
+  color: var(--su-segno);
+}
+
+.scuro .bottone.forte:hover {
+  background: #ffdb52;
+}
+
+.scuro .bottone[aria-pressed="true"] {
+  background: var(--su-tavolo);
+  color: var(--inchiostro);
+}
+
+@media (pointer: coarse) {
+  .bottone {
+    min-height: 46px;
+  }
+
+  .bottone.tondo {
+    width: 46px;
+  }
+}
+
+/* Scelta fra due o tre modi: un gruppo di bottoni attaccati, aria-pressed su quello attivo */
+.scelta {
+  display: inline-flex;
+  width: fit-content;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--giusto);
+  background: var(--cartone);
+}
+
+.scelta .bottone {
+  min-height: 32px;
+  padding: 5px 12px;
+  border-color: transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--grafite);
+}
+
+.scelta .bottone:hover {
+  color: var(--inchiostro);
+}
+
+.scelta .bottone[aria-pressed="true"] {
+  background: var(--foglio);
+  border-color: transparent;
+  color: var(--inchiostro);
+  box-shadow: 0 1px 2px rgb(24 36 43 / 0.2);
+}
+
+.scuro .scelta {
+  background: rgb(0 0 0 / 0.28);
+}
+
+.scuro .scelta .bottone {
+  background: transparent;
+  color: var(--su-tavolo-piano);
+}
+
+.scuro .scelta .bottone[aria-pressed="true"] {
+  background: var(--su-tavolo);
+  color: var(--inchiostro);
+}
+
+/* Campi --------------------------------------------------------------------------------------- */
+
+.campo {
+  display: grid;
+  gap: 5px;
+}
+
+.campo > span:first-child,
+.campo > label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--grafite);
+}
+
+.campo input,
+.campo textarea,
+.campo select,
+input.riga {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid var(--cartone-scuro);
+  border-radius: var(--giusto);
+  background: var(--foglio);
+}
+
+.campo input:hover,
+.campo textarea:hover {
+  border-color: var(--grafite);
+}
+
+.campo input:focus,
+.campo textarea:focus,
+input.riga:focus {
+  outline: 3px solid var(--penna-velo);
+  outline-offset: 0;
+  border-color: var(--penna);
+}
+
+.campo small {
+  font-size: 13px;
+  color: var(--grafite);
+}
+
+.campi {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (pointer: coarse) {
+  .campo input,
+  .campo textarea,
+  input.riga {
+    min-height: 46px;
+    font-size: 16px; /* sotto i 16 px l'iPhone ingrandisce la pagina */
+  }
+}
+
+/* <label class="interruttore"><input type="checkbox"> testo</label> */
+.interruttore {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.interruttore input {
+  appearance: none;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border-radius: 12px;
+  background: radial-gradient(circle 9px at 12px 50%, #fff 96%, transparent) var(--grafite);
+  cursor: pointer;
+  transition: background var(--svelto);
+}
+
+.interruttore input:checked {
+  background: radial-gradient(circle 9px at 28px 50%, #fff 96%, transparent) var(--penna);
+}
+
+input[type="range"] {
+  appearance: none;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.9;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--penna);
+  box-shadow: 0 0 0 3px var(--foglio);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--penna);
+  box-shadow: 0 0 0 3px var(--foglio);
+}
+
+.scuro input[type="range"]::-webkit-slider-thumb {
+  background: var(--segno);
+  box-shadow: 0 0 0 3px var(--tavolo);
+}
+
+.scuro input[type="range"]::-moz-range-thumb {
+  background: var(--segno);
+  box-shadow: 0 0 0 3px var(--tavolo);
+}
+
+/* Il numero di un pezzo: scritto a penna sul dorso. È un <button> quando porta al pezzo. ------- */
+
+.numero {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.1em;
+  padding: 0.12em 0.45em;
+  border: 0;
+  border-radius: 5px;
+  background: var(--cartone-scuro);
+  color: var(--penna);
+  font-size: 0.94em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  vertical-align: baseline;
+}
+
+button.numero {
+  cursor: pointer;
+  transition: background var(--svelto), color var(--svelto);
+}
+
+button.numero:hover {
+  background: var(--penna);
+  color: #fff;
+}
+
+/* Stato di un pezzo o di un lavoro: <span class="stato forse">12 dubbi</span> */
+.stato {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--stretto);
+  background: var(--cartone);
+  color: var(--inchiostro);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.stato.bene {
+  background: var(--bene-velo);
+  color: var(--bene);
+}
+
+.stato.forse {
+  background: var(--forse-velo);
+  color: var(--forse);
+}
+
+.stato.male {
+  background: var(--male-velo);
+  color: var(--male);
+}
+
+/* Nota nel testo: <p class="nota forse">icona + frase</p> */
+.nota {
+  display: flex;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: var(--giusto);
+  background: var(--cartone);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.nota .icona {
+  margin-top: 1px;
+}
+
+.nota.forse {
+  background: var(--forse-velo);
+  color: #5c3700;
+}
+
+.nota.male {
+  background: var(--male-velo);
+  color: #7c2016;
+}
+
+.nota.bene {
+  background: var(--bene-velo);
+  color: #0f4a32;
+}
+
+/* Avanzamento: <div class="avanzamento" style="--quota:.4"><i></i></div> */
+.avanzamento {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--cartone-scuro);
+  overflow: hidden;
+}
+
+.avanzamento > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--penna);
+  transform-origin: 0 50%;
+  width: 100%;
+  transform: scaleX(var(--quota, 0));
+  transition: transform 300ms ease-out;
+}
+
+.scuro .avanzamento {
+  background: rgb(255 255 255 / 0.16);
+}
+
+.scuro .avanzamento > i {
+  background: var(--segno);
+}
+
+/* Struttura ----------------------------------------------------------------------------------- */
+
+.app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.testata {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  background: var(--carta);
+  border-bottom: 1px solid var(--filo);
+}
+
+.testata nav {
+  grid-column: 2;
+}
+
+.testata > .destra {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  gap: 8px;
+}
+
+.insegna {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.insegna > a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--inchiostro);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.insegna > a img {
+  width: 30px;
+  height: 30px;
+}
+
+/* il nome del puzzle si cambia scrivendoci sopra */
+.insegna input {
+  flex: 0 1 auto;
+  field-sizing: content;
+  min-width: 6ch;
+  max-width: 100%;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--stretto);
+  background: transparent;
+  text-overflow: ellipsis;
+}
+
+.insegna input:hover {
+  border-color: var(--filo);
+}
+
+.insegna input:focus {
+  outline: none;
+  background: var(--foglio);
+  border-color: var(--penna);
+}
+
+/* Le quattro fasi, incastrate una nell'altra. Il primo e l'ultimo hanno il lato dritto, come i
+   pezzi del bordo. */
+.passi {
+  display: flex;
+  --alto: 38px;
+  --nodo: 8px;
+}
+
+.passi li {
+  position: relative;
+}
+
+.passi li + li {
+  margin-left: 2px;
+}
+
+.passi a {
+  --tinta: var(--cartone);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--alto);
+  padding: 0 18px 0 24px;
+  color: var(--grafite);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  isolation: isolate;
+}
+
+.passi li:first-child a {
+  padding-left: 16px;
+}
+
+.passi a::before,
+.passi li:not(:last-child) a::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  background: var(--tinta);
+  transition: background var(--svelto);
+}
+
+.passi a::before {
+  inset: 0;
+  -webkit-mask: radial-gradient(circle calc(var(--nodo) + 2px) at 4px 50%, transparent 97%, #000);
+  mask: radial-gradient(circle calc(var(--nodo) + 2px) at 4px 50%, transparent 97%, #000);
+}
+
+.passi li:first-child a::before {
+  -webkit-mask: none;
+  mask: none;
+  border-radius: var(--giusto) 0 0 var(--giusto);
+}
+
+.passi li:last-child a::before {
+  border-radius: 0 var(--giusto) var(--giusto) 0;
+}
+
+.passi li:not(:last-child) a::after {
+  z-index: 1;
+  top: calc(50% - var(--nodo));
+  right: calc(-6px - var(--nodo));
+  width: calc(var(--nodo) * 2);
+  height: calc(var(--nodo) * 2);
+  border-radius: 50%;
+}
+
+.passi a:hover {
+  --tinta: var(--cartone-scuro);
+  color: var(--inchiostro);
+}
+
+.passi a.fatto {
+  color: var(--inchiostro);
+}
+
+.passi a[aria-current="step"] {
+  --tinta: var(--penna);
+  color: #fff;
+}
+
+.passi a .cifre {
+  font-weight: 700;
+}
+
+.passi a .icona {
+  width: 16px;
+  height: 16px;
+  color: var(--penna);
+}
+
+.passi a[aria-current="step"] .icona {
+  color: inherit;
+}
+
+.passi a:focus-visible {
+  outline-offset: 3px;
+  border-radius: var(--stretto);
+}
+
+/* filo di avanzamento sotto la testata, quando l'app sta lavorando */
+.testata > .avanzamento {
+  position: absolute;
+  inset: auto 0 -3px;
+  height: 3px;
+  border-radius: 0;
+  background: transparent;
+}
+
+.corpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+
+.schermata {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Scena scura con le foto a sinistra, pannello chiaro a destra */
+.banco {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 344px;
+  height: 100%;
+  min-height: 0;
+}
+
+.scena {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--tavolo);
+  color: var(--su-tavolo);
+}
+
+.pannello {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  padding: 20px;
+  overflow: auto;
+  background: var(--carta);
+  border-left: 1px solid var(--filo);
+}
+
+/* l'azione principale resta in vista in fondo al pannello */
+.pannello > footer {
+  position: sticky;
+  bottom: -20px;
+  display: grid;
+  gap: 8px;
+  margin: auto -20px -20px;
+  padding: 14px 20px 20px;
+  background: var(--carta);
+  border-top: 1px solid var(--filo);
+}
+
+.pila {
+  display: grid;
+  gap: 8px;
+}
+
+.fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fila.larga {
+  justify-content: space-between;
+}
+
+@media (max-width: 860px) {
+  .banco {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .pannello {
+    max-height: 46dvh;
+    border-left: 0;
+    border-top: 1px solid var(--filo);
+  }
+
+  .testata {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .testata > .destra {
+    grid-column: 2;
+  }
+
+  .testata nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+}
+
+/* Attrezzi che galleggiano sopra le foto: <div class="attrezzi scuro" style="top:..;left:.."> */
+.attrezzi {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--largo);
+  background: rgb(28 36 41 / 0.92);
+  color: var(--su-tavolo);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.3);
+}
+
+.attrezzi .bottone {
+  background: transparent;
+}
+
+/* Frase al centro di una scena vuota o al lavoro */
+.al-centro {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 32px;
+  text-align: center;
+}
+
+.al-centro .avanzamento {
+  width: min(320px, 70vw);
+}
+
+/* Avvisi che passano --------------------------------------------------------------------------- */
+
+.avvisi {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: 24px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  transform: translateX(-50%);
+}
+
+.avviso {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+  border-radius: var(--giusto);
+  background: var(--inchiostro);
+  color: #fff;
+  box-shadow: var(--ombra);
+  animation: sale 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.avviso.male {
+  background: var(--male);
+}
+
+.avviso .bottone {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-color: rgb(255 255 255 / 0.35);
+  background: transparent;
+  color: #fff;
+}
+
+@keyframes sale {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* Finestra di dialogo --------------------------------------------------------------------------- */
+
+dialog.dialogo {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--largo);
+  background: var(--carta);
+  color: inherit;
+  box-shadow: var(--ombra);
+  overflow: auto;
+}
+
+dialog.dialogo::backdrop {
+  background: rgb(24 36 43 / 0.5);
+}
+
+dialog.dialogo[open] {
+  animation: sale 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.dialogo > div {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+}
+
+.dialogo .fila:last-child {
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
