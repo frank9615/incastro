@@ -117,6 +117,8 @@ def apri_immagine(dati: bytes | Path, massimo: float) -> tuple[Image.Image, dict
             if s <= 0.5:        # i JPEG enormi si aprono già a metà: un quarto della memoria
                 im.draft("RGB", (int(im.width * s) + 1, int(im.height * s) + 1))
             im = ImageOps.exif_transpose(im)
+            if im.mode.startswith("I;16"):      # grigio a 16 bit: convertito così com'è verrebbe tutto bianco
+                im = im.point(lambda v: v / 257).convert("L")
             if im.mode in ("RGBA", "LA", "P"):
                 im = im.convert("RGBA")
                 sotto = Image.new("RGBA", im.size, (255, 255, 255, 255))
@@ -239,7 +241,7 @@ class Archivio:
         for f in self.cartella.glob("*/puzzle.json"):
             try:
                 fuori.append(self.apri(f.parent.name))
-            except (KeyError, ValueError, OSError):
+            except (KeyError, ValueError, TypeError, OSError):
                 continue        # una cartella rovinata non deve nascondere le altre
         return sorted(fuori, key=lambda p: -p.dati.get("aggiornato", 0))
 
