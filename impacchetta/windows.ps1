@@ -23,7 +23,7 @@ if (Test-Path -LiteralPath $pacchetto) { Remove-Item -LiteralPath $pacchetto -Re
 Fai $python -m PyInstaller --noconfirm --clean --log-level WARN --distpath $pacchetto --workpath "$Uscita\lavoro" "$PSScriptRoot\incastro.spec"
 
 # il programma si prova da solo, senza finestre: processi figli, foto, PDF, pagine
-$controllo = "$Uscita\controllo.json"
+$controllo = "$Uscita\controllo.txt"
 if (Test-Path -LiteralPath $controllo) { Remove-Item -LiteralPath $controllo }
 $p = Start-Process "$pacchetto\Incastro\Incastro.exe" -ArgumentList '--controlla', "`"$controllo`"" -PassThru
 [void]$p.Handle     # senza, il codice d'uscita non si legge

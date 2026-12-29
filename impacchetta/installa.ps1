@@ -68,6 +68,7 @@ if ($Togli) {
     Cancella $nelMenu
     Cancella $cartella
     if ($anchePuzzle) { Cancella $dati }
+    else { 'finestra', 'arrivi', 'in-corso.json', 'incastro.log', 'incastro.log.1' | ForEach-Object { Cancella "$dati\$_" } }
     Cancella $registro
     if (-not $Zitto) { [void](Chiedi 'Fatto: Incastro non è più su questo computer.') }
     exit 0

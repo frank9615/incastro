@@ -17,7 +17,7 @@ versione=$("$python" -c "import importlib.metadata as m; print(m.version('incast
 "$python" -m PyInstaller --noconfirm --clean --log-level WARN --distpath "$uscita" --workpath "$uscita/lavoro" "$qui/incastro.spec"
 
 # il programma si prova da solo, senza finestre: processi figli, foto, PDF, pagine
-controllo="$uscita/controllo.json"
+controllo="$uscita/controllo.txt"
 bene=0
 "$uscita/Incastro.app/Contents/MacOS/Incastro" --controlla "$controllo" || bene=$?
 cat "$controllo"

@@ -9,7 +9,7 @@ import os
 import sys
 
 if sys.stderr is None:
-    # senza console non c'è dove scrivere: uvicorn si ferma, e un processo figlio aprirebbe una finestra d'errore
+    # senza console non c'è dove scrivere: uvicorn si ferma, e un figlio che cade apre una finestra d'errore
     sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")   # noqa: SIM115
 
 
@@ -22,21 +22,22 @@ def _figlio(n: int) -> tuple[int, int]:
 
 
 def controlla(esito: str) -> bool:
-    """`Incastro.exe --controlla esito.json`: prova il pacchetto senza aprire finestre, per chi lo costruisce."""
+    """`Incastro.exe --controlla esito.txt`: prova il pacchetto senza finestre, per chi lo costruisce."""
     import io
-    import json
     import tempfile
     import traceback
     from importlib import import_module, metadata
     from pathlib import Path
 
-    voci = {}
+    righe, tutto = [], True
 
     def prova(nome, f):
+        nonlocal tutto
         try:
-            voci[nome] = {"bene": True, "che": f()}
-        except Exception:       # noqa: BLE001  si vuole l'elenco intero di quello che manca, non solo il primo
-            voci[nome] = {"bene": False, "che": traceback.format_exc()[-900:]}
+            righe.append(f"bene  {nome}: {f()}")
+        except Exception:       # noqa: BLE001  serve l'elenco intero di quello che manca, non il primo
+            tutto = False
+            righe.append(f"NO    {nome}: {traceback.format_exc()}")
 
     def processi():
         from incastro import lavoro
@@ -65,21 +66,21 @@ def controlla(esito: str) -> bool:
             foglio = Foglio(Path(c) / "prova.pdf", "Così è")
             foglio.testo(20, 20, "Perché no", 12)
             foglio.c.save()
-            return f"{(Path(c) / 'prova.pdf').stat().st_size} byte"
+            return f"PDF di {(Path(c) / 'prova.pdf').stat().st_size} byte"
+
+    dati = Path(import_module("incastro").__file__).parent
 
     def pagine():
-        web = Path(import_module("incastro").__file__).parent / "web"
         manca = [n for n in ("index.html", "stile.css", "nucleo.js", "icona.svg", "icona.png",
-                             "caratteri/rubik.woff2") if not (web / n).exists()]
+                             "caratteri/rubik.woff2") if not (dati / "web" / n).exists()]
         assert not manca, f"mancano {manca}"
-        return f"{sum(f.is_file() for f in web.rglob('*'))} file"
+        return f"{sum(f.is_file() for f in (dati / 'web').rglob('*'))} file"
 
     def esempio():
-        cartella = Path(import_module("incastro").__file__).parent / "esempio"
-        if not cartella.is_dir():
+        if not (dati / "esempio").is_dir():
             return "non c'è"
-        foto = len(list(cartella.glob("foto_*.jpg")))
-        assert foto and (cartella / "figura.jpg").exists() and (cartella / "esempio.json").exists(), "è a metà"
+        foto = len(list((dati / "esempio").glob("foto_*.jpg")))
+        assert foto and all((dati / "esempio" / n).exists() for n in ("figura.jpg", "esempio.json")), "è a metà"
         return f"figura e {foto} foto"
 
     prova("versione", lambda: metadata.version("incastro"))
@@ -91,8 +92,8 @@ def controlla(esito: str) -> bool:
     prova("finestra", lambda: import_module(
         "webview.platforms.winforms" if sys.platform == "win32" else "webview.platforms.cocoa").__name__)
     prova("server", lambda: import_module("incastro.server").__name__)
-    Path(esito).write_text(json.dumps(voci, ensure_ascii=False, indent=1), encoding="utf-8")
-    return all(v["bene"] for v in voci.values())
+    Path(esito).write_text("\n".join(righe) + "\n", encoding="utf-8")
+    return tutto
 
 
 if __name__ == "__main__":
