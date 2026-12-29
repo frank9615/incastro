@@ -87,9 +87,27 @@ export function monta(radice, ctx) {
     },
   });
 
+  /** L'esempio arriva con le sue foto: a copiarle ci vuole qualche secondo, e il bottone lo dice. */
+  function esempio(testo, aspetto) {
+    const scritta = h('span', {}, testo);
+    const b = bottone(scritta, { icona: 'pezzo', ...aspetto, su: async () => {
+      b.style.minWidth = `${b.offsetWidth}px`;
+      b.classList.add('prepara');
+      scrivi(scritta, 'Preparo le foto…');
+      try {
+        const p = await api.post('/api/esempio');
+        vai(`#/p/${p.id}/foto`);
+      } finally {
+        b.classList.remove('prepara');
+        scrivi(scritta, testo);
+      }
+    } });
+    return b;
+  }
+
   // --- prima volta ------------------------------------------------------------------------------
 
-  function invito() {
+  function invito({ esempio: conEsempio }) {
     const disegno = h('div', { class: 'disegno', 'aria-hidden': 'true' });
     cambia(dentro,
       h('section', { class: 'invito' }, disegno,
@@ -99,7 +117,9 @@ export function monta(radice, ctx) {
             + 'e ti guida, uno alla volta, fino all’ultimo.'),
           h('div', { class: 'fila' },
             bottone('Nuovo puzzle', { icona: 'piu', forte: true, grande: true, su: () => nuovo() }),
-            h('span', { class: 'piano' }, 'o trascina qui la foto', h('br'), 'della scatola')))),
+            conEsempio && esempio('Prova con un esempio', { grande: true })),
+          h('p', { class: 'aiuto' }, h('span', {}, 'Per cominciare puoi anche trascinare qui la foto della scatola. '),
+            conEsempio && 'L’esempio è un puzzle da 1000 pezzi già fotografato.'))),
       h('ol', { class: 'passaggi' }, PASSAGGI.map(([titolo, testo], i) => h('li', {}, penna(i + 1),
         h('div', {}, h('h2', {}, titolo), h('p', {}, testo))))),
       posto);
@@ -115,6 +135,9 @@ export function monta(radice, ctx) {
   const guardia = h('i', { class: 'guardia', 'aria-hidden': 'true' });
   const testa = h('header', { class: 'testa' }, h('h1', {}, 'I tuoi puzzle'),
     bottone('Nuovo puzzle', { icona: 'piu', forte: true, su: () => nuovo() }));
+
+  const prova = h('p', { class: 'prova' }, 'Vuoi solo vedere come funziona?',
+    esempio('Prova con un esempio da 1000 pezzi', { quieto: true }));
 
   function scheda() {
     const img = h('img', { alt: '', draggable: 'false' });
@@ -159,7 +182,7 @@ export function monta(radice, ctx) {
 
   function elenco(puzzle) {
     if (modo !== 'elenco') {
-      cambia(dentro, guardia, testa, h('section', { class: 'in-corso' }, tavolo, sulTavolo, accanto), altri, posto);
+      cambia(dentro, guardia, testa, h('section', { class: 'in-corso' }, tavolo, sulTavolo, accanto), altri, prova, posto);
       const segna = ([v]) => testa.classList.toggle('scorre', !v.isIntersecting);
       const occhio = new IntersectionObserver(segna, { root: radice });
       occhio.observe(guardia);
@@ -253,8 +276,9 @@ export function monta(radice, ctx) {
       smetti = null;
       radice.classList.toggle('vuoto', nuovoModo === 'invito');
     }
+    prova.hidden = !st.esempio;
     if (nuovoModo === 'elenco') elenco(st.puzzle);
-    else if (modo !== 'invito') invito();
+    else if (modo !== 'invito') invito(st);
     modo = nuovoModo;
     claude(st);
   }

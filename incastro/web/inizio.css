@@ -104,13 +104,36 @@
 }
 
 .s-inizio .invito .fila {
-  gap: 18px;
+  gap: 12px;
   margin-top: 6px;
 }
 
-.s-inizio .invito .fila .piano {
+.s-inizio .invito .aiuto {
+  max-width: min(32em, 40vw);
+  color: var(--grafite);
   font-size: 14px;
-  line-height: 1.35;
+}
+
+/* il bottone dell'esempio mentre copia le foto: resta leggibile, e il pezzo dondola */
+.s-inizio .bottone.prepara {
+  background: var(--foglio);
+  color: var(--inchiostro);
+  opacity: 1;
+}
+
+.s-inizio .bottone.prepara .icona {
+  animation: dondola 1.1s ease-in-out infinite;
+}
+
+@keyframes dondola {
+  0%,
+  100% {
+    transform: rotate(-14deg);
+  }
+
+  50% {
+    transform: rotate(76deg);
+  }
 }
 
 .s-inizio .passaggi {
@@ -306,6 +329,17 @@
   color: var(--male);
 }
 
+.s-inizio .prova {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  max-width: none;
+  padding: 0 var(--margine) 22px;
+  color: var(--grafite);
+}
+
 /* Claude Code ---------------------------------------------------------------------------------- */
 
 .s-inizio .con-claude {
@@ -319,7 +353,11 @@
   border-top: 1px solid var(--cartone-scuro);
 }
 
-.s-inizio .altri[hidden] + .con-claude {
+.s-inizio .altri[hidden] ~ .prova {
+  margin-top: 88px;
+}
+
+.s-inizio .altri[hidden] + .prova[hidden] + .con-claude {
   margin-top: 88px;
 }
 
@@ -367,8 +405,15 @@
 /* Finestra stretta ------------------------------------------------------------------------------ */
 
 @media (pointer: coarse) {
-  .s-inizio .invito .fila .piano {
+  .s-inizio .invito .aiuto span {
     display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .s-inizio .invito .fila .bottone {
+    padding-inline: 16px;
+    font-size: 16px;
   }
 }
 
@@ -389,8 +434,17 @@
     width: auto;
   }
 
-  .s-inizio .invito p {
+  .s-inizio .invito p,
+  .s-inizio .invito .aiuto {
     max-width: none;
+  }
+
+  .s-inizio .invito .fila .bottone {
+    flex: 1 1 auto;
+  }
+
+  .s-inizio .prova .bottone {
+    margin-left: -14px;
   }
 
   .s-inizio .passaggi {
