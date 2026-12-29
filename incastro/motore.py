@@ -403,9 +403,9 @@ class Motore:
         immagine, fig = puzzle.leggi_figura(), d["figura"]
         dire("Cerco la griglia della figura", 0.02)
         righe, colonne = fig.get("righe"), fig.get("colonne")
-        prima = d["montaggio"].get("griglia")
-        if not righe and prima and d["montaggio"]["fissi"]:
-            righe, colonne = prima      # ci sono pezzi provati con le mani: le caselle restano quelle
+        prima, griglia = d["montaggio"].get("griglia"), "imposta" if righe else "misurata"
+        if prima and [righe, colonne] in ([None, None], prima) and (d["montaggio"]["messi"] or d["montaggio"]["fissi"]):
+            (righe, colonne), griglia = prima, "ferma"      # si sta già montando: le caselle restano quelle
         a = soluzione.trova_griglia(c.indizi, immagine, np.array(fig["angoli"], float), fig.get("dichiarati"), righe,
                                     colonne, lambda q: dire("Cerco la griglia della figura", 0.02 + 0.25 * q))
         if prima not in (None, [a.righe, a.colonne]):
@@ -413,7 +413,7 @@ class Motore:
                 azzera(d)
         fissi, vietati = self._vincoli(puzzle.copia())
         m, U = soluzione.risolvi(c.indizi, immagine, a.angoli, a.righe, a.colonne, fissi, vietati,
-                                 lambda t, q: dire(t, 0.28 + 0.6 * q), fig.get("dichiarati"), bool(righe and colonne))
+                                 lambda t, q: dire(t, 0.28 + 0.6 * q), fig.get("dichiarati"), griglia)
         if prima not in (None, [m.righe, m.colonne]) and (m.righe, m.colonne) != (a.righe, a.colonne):
             with puzzle as d:
                 azzera(d)
@@ -461,7 +461,7 @@ class Motore:
                 if c.U is None:
                     dire("Riapro il puzzle", 0.0)
                     m, U = soluzione.risolvi(c.indizi, immagine, prima.angoli, prima.righe, prima.colonne, fissi, vietati,
-                                             lambda t, q: dire(t, 0.85 * q))
+                                             lambda t, q: dire(t, 0.85 * q), griglia="ferma")
                 else:
                     U = c.U
                     m = soluzione.rifai(c.indizi, self.occhio(puzzle, U), prima, fissi, vietati,

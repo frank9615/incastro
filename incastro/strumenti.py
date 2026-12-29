@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from .aiutante import Aiutante
 
 VERSIONE = "1"
-BILICO = 15.0           # sotto questi punti il calcolo non sa scegliere: tre volte il margine di un «probabile»
+BILICO = 9.0           # sotto questi punti il calcolo non sa scegliere: tre volte il margine di un «probabile»
 CONFRONTI, FOGLIO = 12, 24                      # caselle in un confronto, pezzi in un foglio
 NOMI = {VUOTA: "vuota", DUBBIO: "dubbio", PROBABILE: "probabile", SICURO: "sicuro"}
 LATI = ("su", "destra", "giù", "sinistra")

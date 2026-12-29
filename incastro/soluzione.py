@@ -7,6 +7,7 @@ cadono davvero le caselle e come cambiano i colori. Il secondo giro riparte da l
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -241,17 +242,17 @@ def _colori_figura(ind: Indizi, FL: np.ndarray, s: so.Soluzione, righe: int, col
 
 def risolvi(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, colonne: int,
             fissi: Fissi | None = None, vietati: Vietati | None = None, avanza: Avanza | None = None,
-            dichiarati: int | None = None, imposte: bool = False) -> tuple[Montato, np.ndarray]:
+            dichiarati: int | None = None, griglia: str = "misurata") -> tuple[Montato, np.ndarray]:
     """Mette ogni pezzo al suo posto. Restituisce il puzzle montato e quanto ogni pezzo somiglia a ogni
     casella (serve a `rifai`).
 
-    Righe e colonne sono quelle che dice la figura: se i pezzi montati dicono altro hanno ragione loro, a meno
-    che non le abbia `imposte` chi usa l'app o che dei pezzi siano già stati messi con le mani.
+    `griglia`: "misurata" sulla figura, e se i pezzi montati dicono altro hanno ragione loro; "imposta" da chi usa
+    l'app, e resta solo da trovare dove comincia; "ferma" quando dei pezzi sono già stati messi sul tavolo.
     """
-    dire = avanza or (lambda testo, quota: None)
+    dire, inizio = avanza or (lambda testo, quota: None), time.monotonic()
     dire("Confronto i pezzi con la figura", 0.0)
     angoli, righe, colonne, s, W = _primo_giro(ind, immagine, np.asarray(angoli, float), righe, colonne, fissi, vietati,
-                                               dire, dichiarati, imposte)
+                                               dire, dichiarati, "ferma" if fissi or vietati else griglia)
     # secondo giro: figura rimessa in griglia sui pezzi già a posto, colori imparati da loro
     dire("Correggo la figura", 0.6)
     FL = cf.in_lab(cf.raddrizza(immagine, angoli, righe, colonne).bgr)
@@ -267,7 +268,9 @@ def risolvi(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, c
                       lambda q, t: dire("Rifaccio le zone incerte", 0.88 + 0.11 * q) if t == "zone incerte" else None)
     a = sol.ripassa(s)
     b = sol.ripassa(sol.cresci(sol.partenze()))     # ripartire da capo a volte trova di meglio
-    s = sol.rifinisci(min(a, b, key=lambda x: x.costo))
+    # tre secondi su dieci del resto, e mai più di un minuto ogni mille pezzi
+    s = sol.rifinisci(min(a, b, key=lambda x: x.costo),
+                      tempo=min(0.3 * (time.monotonic() - inizio), 0.06 * len(ind.forme)))
     dire("Fatto", 1.0)
     return descrivi(sol, s, angoli, ind.pesi), U
 
@@ -276,10 +279,10 @@ ATTORNO = 2         # file in più da ogni parte: nel primo giro i pezzi si mont
 
 
 def _primo_giro(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, colonne: int, fissi: Fissi | None,
-                vietati: Vietati | None, dire: Avanza, dichiarati: int | None, imposte: bool) -> tuple:
+                vietati: Vietati | None, dire: Avanza, dichiarati: int | None, griglia: str) -> tuple:
     """I pezzi messi con la figura così com'è, su una griglia più larga del dovuto: il bordo vero lo mostrano i
     lati dritti dei pezzi montati, che sono tanti e non si sbagliano tutti insieme."""
-    k = 0 if fissi or vietati else ATTORNO
+    k = 0 if griglia == "ferma" else ATTORNO
     for _ in range(3):
         larghi, R, C = rf.sposta(angoli, righe, colonne, -k, colonne - 1 + k, -k, righe - 1 + k), righe + 2 * k, colonne + 2 * k
         FL = cf.in_lab(cf.raddrizza(immagine, larghi, R, C).bgr)
@@ -292,7 +295,7 @@ def _primo_giro(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: in
         s = sol.ripassa(sol.cresci(sol.partenze()), giri=6)
         if not k:
             return angoli, righe, colonne, s, W
-        x0, x1, y0, y1 = _bordi(ind, s, R, C, dichiarati, (colonne, righe) if imposte else None)
+        x0, x1, y0, y1 = _bordi(ind, s, R, C, dichiarati, (colonne, righe) if griglia == "imposta" else None)
         angoli = rf.sposta(larghi, R, C, x0, x1, y0, y1)
         righe, colonne = y1 - y0 + 1, x1 - x0 + 1
         if min(x0, y0) >= 0 and x1 < C and y1 < R:
@@ -340,7 +343,7 @@ def rifai(ind: Indizi, U: np.ndarray, m: Montato, fissi: Fissi | None = None, vi
     for c, (p, g) in (fissi or {}).items():
         pezzo[pezzo == p] = -1
         pezzo[c], giro[c] = p, g
-    s = sol.rifinisci(sol.ripassa(so.Soluzione(pezzo, giro), giri=16))
+    s = sol.rifinisci(sol.ripassa(so.Soluzione(pezzo, giro), giri=16), tempo=0.01 * len(ind.forme))
     dire("Fatto", 1.0)
     return descrivi(sol, s, m.angoli, ind.pesi)
 

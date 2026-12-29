@@ -17,6 +17,7 @@ lato (d + r) % 4.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
@@ -32,30 +33,6 @@ DR, DC = (-1, 0, 1, 0), (0, 1, 0, -1)
 VIETATO = 5.0
 FUORI_POSTO = 6.0       # un lato dritto verso l'interno, o una sporgenza verso l'esterno
 RARO = 5.3              # un pezzo perso, o uno di un altro puzzle: uno su duecento
-
-
-def dimensioni_possibili(n_pezzi: int, n_bordo: int, proporzione: float | None = None,
-                         dichiarati: int | None = None) -> list[tuple[int, int, float]]:
-    """Griglie (colonne, righe, penalità) compatibili con pezzi trovati, pezzi di bordo e forma della figura.
-
-    Un puzzle da "1000" quasi mai ha 1000 pezzi: Ravensburger ne ha 36x28 = 1008, altri 40x25 o 38x27.
-    Con c colonne e r righe i pezzi sono c*r e quelli di bordo 2(c+r)-4: due conti che insieme
-    individuano la griglia.
-    """
-    candidati = []
-    for c in range(2, 200):
-        for r in range(2, 200):
-            tot = c * r
-            if not 0.9 * n_pezzi - 6 <= tot <= 1.12 * n_pezzi + 10:
-                continue
-            p = abs(tot - n_pezzi) / max(3.0, 0.004 * n_pezzi) + abs(2 * (c + r) - 4 - n_bordo) / 2.0
-            if proporzione:
-                # caselle circa quadrate: l'altezza va da 0,8 a 1,25 volte la larghezza
-                p += (np.log(proporzione * r / c) / 0.09) ** 2 / 2
-            if dichiarati:
-                p += 3.0 * (abs(tot - dichiarati) / dichiarati > 0.05)
-            candidati.append((c, r, float(p)))
-    return sorted(candidati, key=lambda x: x[2])
 
 
 @dataclass(frozen=True)
@@ -401,12 +378,13 @@ class Solutore:
         giro[caselle[i[pieno]]] = G[i[pieno], j[pieno]]
 
     # --- rifinitura --------------------------------------------------------------------------
-    def rifinisci(self, s: Soluzione, soglia: float = 7.0, giri: int = 6) -> Soluzione:
+    def rifinisci(self, s: Soluzione, soglia: float = 7.0, giri: int = 6, tempo: float = np.inf) -> Soluzione:
         """Rifà da capo le zone incerte, tenendo in piedi molte ipotesi insieme.
 
         Il ripasso sposta un pezzo alla volta e non vede i gruppi intrecciati: sotto un logo, o in mezzo al
-        cielo, possono essere da ridistribuire dieci pezzi in un colpo solo.
+        cielo, possono essere da ridistribuire dieci pezzi in un colpo solo. `tempo`: dopo tanti secondi basta così.
         """
+        fine = time.monotonic() + tempo
         pezzo, giro = s.pezzo.copy(), s.giro.copy()
         costo = self.totale(pezzo, giro)
         fatte: dict[frozenset, bytes] = {}
@@ -418,6 +396,8 @@ class Solutore:
             # chi ha un rivale altrove: le due zone insieme
             zone += [self._allarga([int(c), int(m.altra[c])], 1) for c in np.nonzero(incerta & (m.altra >= 0))[0]]
             for k, z in enumerate(zone):
+                if time.monotonic() > fine:
+                    break
                 z = [c for c in z if c not in self.fissi]
                 chiave = frozenset(z)
                 attorno = self._allarga(z, 1)
@@ -427,7 +407,7 @@ class Solutore:
                     fatte[chiave] = pezzo[attorno].tobytes() + giro[attorno].tobytes()
                 self.avanzamento((g + k / len(zone)) / giri, "zone incerte")
             nuovo = self.totale(pezzo, giro)
-            if nuovo > costo - 0.05:
+            if nuovo > costo - 0.05 or time.monotonic() > fine:
                 break
             costo = nuovo
         self._scambia(pezzo, giro)
