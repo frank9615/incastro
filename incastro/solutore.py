@@ -20,7 +20,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from .forma import DRITTO, Combaci, Forma
+from .forma import DRITTO, IGNOTO, Combaci, Forma
 
 DR, DC = (-1, 0, 1, 0), (0, 1, 0, -1)
 VIETATO = 14.0      # lati che non possono stare vicini (due sporgenze, un lato dritto all'interno...)
@@ -70,10 +70,11 @@ def matrice_lati(forme: list[Forma | None], combaci: Combaci, colore: np.ndarray
     v = np.minimum(v, VIETATO).astype(np.float32)
     S[np.ix_(a, b)] = v
     S[np.ix_(b, a)] = v.T
+    # un lato che la foto non mostra può combaciare con tutto: costo neutro
+    ignoti = np.array([f is None or f.tipi[i] == IGNOTO for f in forme for i in range(4)])
+    S[ignoti, :] = S[:, ignoti] = 0.35 * VIETATO
     for p in range(len(forme)):
         S[4 * p:4 * p + 4, 4 * p:4 * p + 4] = VIETATO
-        if forme[p] is None:  # forma illeggibile: non si sa, costo neutro
-            S[4 * p:4 * p + 4, :] = S[:, 4 * p:4 * p + 4] = 0.35 * VIETATO
     return S
 
 
@@ -109,9 +110,9 @@ class Solutore:
                 if 0 <= r < self.R and 0 <= k < self.C:
                     self.vicini[c, d] = r * self.C + k
         # bordo: verso l'esterno ci vuole un lato dritto, verso l'interno no
-        dritto = (tipi == DRITTO)
+        dritto = np.where(tipi == IGNOTO, 0.5, tipi == DRITTO).astype(np.float32)
         for d in range(4):
-            fd = dritto[:, [(d + r) % 4 for r in range(4)]].astype(np.float32)
+            fd = dritto[:, [(d + r) % 4 for r in range(4)]]
             fuori = self.vicini[:, d] < 0
             self.U[fuori] += VIETATO * (1 - fd)
             self.U[~fuori] += 0.6 * VIETATO * fd

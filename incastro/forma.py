@@ -18,6 +18,7 @@ import numpy as np
 from .lavoro import mappa
 
 DRITTO, SPORGENZA, INCAVO = 0, 1, -1
+IGNOTO = 9          # lato che la foto non mostra intero
 PUNTI_LATO = 64
 PASSO = 0.01  # passo del contorno ricampionato, in unità di "lato" = radice dell'area
 
@@ -26,7 +27,7 @@ PASSO = 0.01  # passo del contorno ricampionato, in unità di "lato" = radice de
 class Forma:
     contorno: np.ndarray  # (M, 2) ricampionato, senso orario
     angoli: np.ndarray    # (4, 2)
-    tipi: np.ndarray      # (4,) DRITTO / SPORGENZA / INCAVO
+    tipi: np.ndarray      # (4,) DRITTO / SPORGENZA / INCAVO / IGNOTO
     lunghezze: np.ndarray  # (4,) distanza fra gli angoli di ogni lato
     profili: np.ndarray   # (4, PUNTI_LATO, 2) nel riferimento "della sporgenza"
     qualita: float        # 0..1, quanto i quattro angoli sono convincenti
@@ -292,15 +293,33 @@ def senza_cappi(c: np.ndarray, massimo: int = 26) -> np.ndarray:
     return c[~via] if via.any() and via.sum() < n / 3 else c
 
 
-def combacia_tutti(contorni: list[np.ndarray | None], avanza=None) -> tuple[list[Forma | None], Combaci | None, float]:
+def _ignora(forme: list[Forma | None], tagli: list[np.ndarray | None] | None) -> list[Forma | None]:
+    """Segna come ignoti i lati che passano dove la foto finiva."""
+    for f, t in zip(forme, tagli or [], strict=False):
+        if f is None or t is None or not len(t):
+            continue
+        c = f.contorno
+        k = [int(np.hypot(*(c - a).T).argmin()) for a in f.angoli]
+        for i in range(4):
+            a, b = k[i], k[(i + 1) % 4]
+            lato = c[np.arange(a, b if b > a else b + len(c)) % len(c)]
+            if len(lato) and np.hypot(*(lato[:, None] - t[None]).transpose(2, 0, 1)).min() < 0.04 * f.lato:
+                f.tipi[i] = IGNOTO
+    return forme
+
+
+def combacia_tutti(contorni: list[np.ndarray | None], avanza=None, tagli: list[np.ndarray | None] | None = None
+                   ) -> tuple[list[Forma | None], Combaci | None, float]:
     """Forma di tutti i pezzi e confronto di tutti i lati, dopo aver tolto il gioco fra i bordi.
 
     Un bordo misurato appena troppo in fuori (o in dentro) su tutti i pezzi falsa il confronto molto
     più del rumore: due lati che combaciano devono sovrapporsi. Il gioco si misura sulle coppie che si
     scelgono a vicenda e si divide a metà fra i due. Restituisce (forme, confronto, misura casella).
+
+    `tagli`: per i pezzi che escono dalla foto, i punti del contorno dove la foto finisce.
     """
     dire = avanza or (lambda q: None)
-    forme = analizza_tutti(contorni)
+    forme = _ignora(analizza_tutti(contorni), tagli)
     misure = misure_tipiche(forme)
     if misure is None:
         return forme, None, 0.0
@@ -313,8 +332,8 @@ def combacia_tutti(contorni: list[np.ndarray | None], avanza=None) -> tuple[list
         if abs(gioco) < 0.0025:
             break
         spinta -= gioco / 2
-        forme = mappa(_uno, [(None if f is None else c, misure, f, spinta * misura)
-                             for c, f in zip(contorni, forme, strict=True)], insieme=32)
+        forme = _ignora(mappa(_uno, [(None if f is None else c, misure, f, spinta * misura)
+                                     for c, f in zip(contorni, forme, strict=True)], insieme=32), tagli)
         campione = forme
         dire(0.5 + 0.1 * (giro + 1))
     return forme, confronta_lati(forme, misura), misura

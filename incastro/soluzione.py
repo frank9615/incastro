@@ -38,7 +38,7 @@ class Indizi:
 
     @property
     def tipi(self) -> np.ndarray:
-        return np.array([f.tipi if f is not None else (9,) * 4 for f in self.forme])
+        return np.array([f.tipi if f is not None else (fo.IGNOTO,) * 4 for f in self.forme])
 
 
 @dataclass
@@ -61,8 +61,8 @@ def prepara(r: Raccolta, avanza: Avanza | None = None) -> Indizi:
     """Forme, incastri e colori di tutti i pezzi. Non serve la figura: si fa appena ci sono le foto."""
     dire = avanza or (lambda testo, quota: None)
     dire("Misuro le forme", 0.0)
-    contorni = [None if p.tagliato else p.contorno for p in r.pezzi]
-    forme, combaci, misura = fo.combacia_tutti(contorni, lambda q: dire("Misuro le forme", 0.5 * q))
+    forme, combaci, misura = fo.combacia_tutti([p.contorno for p in r.pezzi],
+                                               lambda q: dire("Misuro le forme", 0.5 * q), [p.taglio for p in r.pezzi])
     if combaci is None:
         raise ValueError("Pochi pezzi leggibili: servono foto più nitide o più pezzi in vista")
     dire("Ritaglio i pezzi", 0.5)

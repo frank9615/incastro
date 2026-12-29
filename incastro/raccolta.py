@@ -77,6 +77,7 @@ class Pezzo:
     attaccato: bool = False
     tagliato: bool = False              # nessuna foto lo mostra intero
     nitidezza: float = 0.0
+    taglio: np.ndarray | None = None    # i punti del contorno dove la foto finiva
 
 
 @dataclass
@@ -182,13 +183,21 @@ def _bordi(r: Raccolta, tavoli: list, avanza: Callable[[float], None]) -> None:
     lavori = [(r.foto[f].file, f, mos.viste[f], tavoli[f], r.spessore * r.casella,
                [(n, r.trovati[f][i], r.pezzi[n].centro) for n, i in c]) for f, c in compiti.items()]
     risultati: dict[int, list] = {n: [] for n in range(len(r.pezzi))}
+    colori: dict[int, list] = {n: [] for n in range(len(r.pezzi))}
     for out in mappa(_bordi_foto, lavori, avanza):
-        for n, f, c, w in out:
+        for n, f, c, w, medio in out:
             risultati[n].append((f, c, w))
+            colori[n].append((f, medio))
+    # lo stesso pezzo in due foto deve avere lo stesso colore: da qui la correzione di ogni foto
+    mo.pareggia(mos, [(f, g, a, b) for v in colori.values() for k, (f, a) in enumerate(v) for g, b in v[k + 1:]])
     for n, p in enumerate(r.pezzi):
         viste = sorted(risultati[n], key=lambda x, p=p: [f for f, _ in p.viste].index(x[0]))
         p.contorno = _fondi(viste, r.casella)
         p.centro = p.contorno.mean(0)
+        if p.tagliato:
+            f, i = p.viste[0]
+            c, v = r.trovati[f][i].contorno, mos.viste[f]
+            p.taglio = v.verso_piano(c[((c < 8) | (c > np.array([v.larghezza, v.altezza]) - 9)).any(1)])
 
 
 def _bordi_foto(lavoro: tuple) -> list:
@@ -200,12 +209,19 @@ def _bordi_foto(lavoro: tuple) -> list:
         pz.impara_cartone(im, tav, [(t.contorno, b) for _, t, b in larghi])
     out = []
     for n, t, b in lavori:
-        if t.bordo_foto:
-            out.append((n, f, v.verso_piano(t.contorno), np.zeros(len(t.contorno))))
-        else:
-            c, w = pz.faccia(im, t.contorno, b, tav)
-            out.append((n, f, v.verso_piano(c), w))
+        c, w = (t.contorno, np.zeros(len(t.contorno))) if t.bordo_foto else pz.faccia(im, t.contorno, b, tav)
+        out.append((n, f, v.verso_piano(c), w, _colore_medio(im, c)))
     return out
+
+
+def _colore_medio(im: np.ndarray, c: np.ndarray) -> np.ndarray:
+    a, b = np.maximum(np.floor(c.min(0)).astype(int), 0), np.ceil(c.max(0)).astype(int) + 1
+    zona = im[a[1]:b[1], a[0]:b[0]]
+    m = np.zeros(zona.shape[:2], np.uint8)
+    cv2.fillPoly(m, [np.round(c - a).astype(np.int32)], 1)
+    lato = max(3, int(0.06 * (b - a).max()))
+    piccola = cv2.erode(m, np.ones((lato, lato), np.uint8), borderValue=0)
+    return np.array(cv2.mean(zona, piccola if piccola.any() else m)[:3])
 
 
 def _fondi(viste: list, casella: float) -> np.ndarray:
