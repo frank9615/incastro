@@ -32,7 +32,6 @@ from incastro import forma as fo
 from incastro import lavoro
 from incastro import raccolta as ra
 from incastro import riferimento as rf
-from incastro import solutore as so
 from incastro import soluzione as sl
 
 from . import tavolo as tv
@@ -239,8 +238,7 @@ class Banco:
 
     def indizi(self) -> sl.Indizi:
         combaci = fo.confronta_lati(self.forme, 1.0)
-        S = so.matrice_lati(self.forme, combaci, co.confronta_colori(combaci, self.colori))
-        return sl.Indizi(self.forme, 1.0, self.T, self.M, S)
+        return sl.misurati(self.forme, 1.0, self.T, self.M, combaci, co.confronta_colori(combaci, self.colori))
 
 
 def banco(nome: str, foto: tuple[int, ...] | None = None, rovina: str = "") -> Banco:
@@ -551,14 +549,7 @@ caso("foto-pessime", "cervo, foto minuscole, mosse e buie")(lambda: _foto("cervo
 
 def percorso(ind: sl.Indizi, immagine, angoli, dichiarati):
     """Lo stesso giro che fa l'app quando si preme «risolvi»."""
-    if hasattr(sl, "trova"):
-        return sl.trova(ind, immagine, angoli, dichiarati)[0]
-    candidate = sl.griglie(ind, angoli, dichiarati)
-    if not candidate:
-        raise ValueError("nessuna griglia")
-    a = rf.scegli_griglia(immagine, angoli, candidate, ind.T, ind.M, ind.forme)
-    griglia = (angoli, *candidate[0][1::-1]) if a is None else (a.angoli, a.righe, a.colonne)
-    return sl.risolvi(ind, immagine, *griglia)[0]
+    return sl.trova(ind, immagine, angoli, dichiarati)[0]
 
 
 def esito(p: Prova, m: sl.Montato | None, secondi: float, errore: str = "") -> dict:

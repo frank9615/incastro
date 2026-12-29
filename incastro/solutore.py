@@ -18,10 +18,10 @@ lato (d + r) % 4.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
-from scipy.optimize import linear_sum_assignment
+from scipy.optimize import linear_sum_assignment, minimize
 
 from .forma import DRITTO, IGNOTO, Combaci, Forma
 
@@ -58,23 +58,70 @@ def dimensioni_possibili(n_pezzi: int, n_bordo: int, proporzione: float | None =
     return sorted(candidati, key=lambda x: x[2])
 
 
-# Tarati su 4700 coppie di lati vere contro tutte le altre, su tre puzzle fotografati: quanto pesa uno scarto
-# di forma, quanto una differenza di colore ai due lati del taglio, e quanto danno insieme due lati a caso.
-PESO_FORMA, E0 = 3.1, 0.0026
-PESO_COLORE, C0 = 2.4, 11.3
-A_CASO = 12.0
+@dataclass(frozen=True)
+class Pesi:
+    """Quanto conta uno scarto di forma, quanto una differenza di colore ai due lati del taglio, e quanto danno
+    insieme due lati a caso. Dipende dal taglio del puzzle e da come sono venute le foto: vedi `impara_pesi`. Quelli
+    di partenza vengono da quattro puzzle veri."""
+    forma: float = 6.2
+    e0: float = 0.0062
+    colore: float = 3.4
+    c0: float = 13.3
+    caso: float = 12.0
+
+    def grezzo(self, scarto: np.ndarray, colore: np.ndarray) -> np.ndarray:
+        return self.forma * np.log1p((scarto / self.e0) ** 2) + self.colore * np.log1p((colore / self.c0) ** 2)
+
+    def costo(self, scarto: np.ndarray, colore: np.ndarray) -> np.ndarray:
+        return -np.logaddexp(self.caso - self.grezzo(scarto, colore), np.float32(-VIETATO))
 
 
-def matrice_lati(forme: list[Forma | None], combaci: Combaci, colore: np.ndarray | None = None) -> np.ndarray:
+def impara_pesi(combaci: Combaci, colore: np.ndarray, coppie: np.ndarray, seme: int = 0) -> Pesi:
+    """I pesi con cui, in questa partita, il lato giusto vince contro tutti gli altri.
+
+    `coppie`: (k, 2) sporgenza e incavo di pezzi che stanno accanto per certo. Se sono poche contano di più i pesi
+    di partenza.
+    """
+    rng = np.random.default_rng(seme)
+    base = Pesi()
+    da = np.log([base.forma, base.e0, base.colore, base.c0])
+    coppie = coppie[rng.permutation(len(coppie))[:300]]
+    blocchi = []
+    if len(coppie) >= 20:
+        for asse in (0, 1):     # ogni sporgenza contro gli incavi, ogni incavo contro le sporgenze
+            s, c = (combaci.scarto, colore) if asse == 0 else (combaci.scarto.T, colore.T)
+            altri = rng.permutation(s.shape[1])[:500]
+            i, j = coppie[:, asse], coppie[:, 1 - asse]
+            blocchi.append((np.concatenate([s[i, j][:, None], s[np.ix_(i, altri)]], 1),
+                            np.concatenate([c[i, j][:, None], c[np.ix_(i, altri)]], 1),
+                            np.concatenate([np.full((len(i), 1), False), altri[None] == j[:, None]], 1),
+                            np.log(s.shape[1] / len(altri))))
+
+        def perdita(t):
+            p, somma = Pesi(*np.exp(t), base.caso), 0.0
+            for s, c, stesso, quanti in blocchi:
+                v = np.where(stesso, -np.inf, -p.costo(s, c))
+                v[:, 1:] += quanti
+                somma += float(np.mean(np.logaddexp.reduce(v, axis=1) - v[:, 0])) * len(v)
+            return somma + float((((t - da) / 0.5) ** 2).sum()) * 2
+
+        da_qui = min((da, da + [0, 0.7, 0, 0], da + [0, 1.2, 0, 0]), key=perdita)
+        t = minimize(perdita, da_qui, method="Nelder-Mead", options={"maxiter": 150, "xatol": 0.03, "fatol": 0.05}).x
+        base = Pesi(*(float(x) for x in np.exp(t)))
+    # due lati a caso, in media, non devono essere un indizio né a favore né contro; il migliore di ogni riga può
+    # essere quello giusto e non si conta
+    righe = rng.permutation(len(combaci.sporgenze))[:400]
+    v = np.sort(base.grezzo(combaci.scarto[righe], colore[righe]).astype(np.float64), 1)[:, 1:]
+    return replace(base, caso=float(-np.log(np.exp(-v).mean())) if v.size else base.caso)
+
+
+def matrice_lati(forme: list[Forma | None], combaci: Combaci, colore: np.ndarray, pesi: Pesi) -> np.ndarray:
     """S[4p+i, 4q+j]: costo (nat) di mettere il lato i del pezzo p contro il lato j del pezzo q."""
     n = 4 * len(forme)
     S = np.full((n, n), VIETATO, np.float32)
     a = combaci.sporgenze[:, 0] * 4 + combaci.sporgenze[:, 1]
     b = combaci.incavi[:, 0] * 4 + combaci.incavi[:, 1]
-    v = PESO_FORMA * np.log1p((combaci.scarto / E0) ** 2) - A_CASO
-    if colore is not None:
-        v = v + PESO_COLORE * np.log1p((colore / C0) ** 2)
-    v = -np.logaddexp(-v, np.float32(-VIETATO)).astype(np.float32)
+    v = pesi.costo(combaci.scarto, colore).astype(np.float32)
     S[np.ix_(a, b)] = v
     S[np.ix_(b, a)] = v.T
     # un lato che la foto non mostra può combaciare con tutto; uno dritto, se è all'interno, è letto male
@@ -109,7 +156,8 @@ class Solutore:
     def __init__(self, righe: int, colonne: int, tipi: np.ndarray, S: np.ndarray, U: np.ndarray | None = None,
                  fissi: dict[int, tuple[int, int]] | None = None,
                  vietati: set[tuple[int, int]] | None = None,
-                 avanzamento: Callable[[float, str], None] | None = None, seme: int = 0):
+                 avanzamento: Callable[[float, str], None] | None = None, seme: int = 0, bordo: bool = True):
+        """`bordo`: la griglia finisce dove finisce il puzzle. Se non si sa ancora, i lati dritti non contano."""
         self.R, self.C, self.N, self.P = righe, colonne, righe * colonne, len(tipi)
         self.tipi, self.S = tipi, S
         self.U = np.zeros((self.N, self.P, 4), np.float32) if U is None else U.astype(np.float32).copy()
@@ -126,7 +174,7 @@ class Solutore:
         # bordo: verso l'esterno ci vuole un lato dritto, verso l'interno no
         dritto, ignoto = tipi == DRITTO, tipi == IGNOTO
         fuori_posto = np.where(ignoto, 0.7, np.where(dritto, 0, FUORI_POSTO)).astype(np.float32)
-        for d in range(4):
+        for d in range(4 if bordo else 0):
             lati = [(d + r) % 4 for r in range(4)]
             fuori = self.vicini[:, d] < 0
             self.U[fuori] += fuori_posto[:, lati]

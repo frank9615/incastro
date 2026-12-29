@@ -14,6 +14,7 @@ import pytest
 
 from incastro import disegni, motore, soluzione, tavolo
 from incastro.raccolta import Pezzo, Raccolta
+from incastro.riferimento import Allineamento
 from incastro.soluzione import DUBBIO, PROBABILE, SICURO, Montato
 
 A_FOTO, COLONNE = 10, 5         # quanti pezzi porta ogni foto, e su quante colonne va il puzzle
@@ -72,11 +73,11 @@ class Passi:
         self._passo("indizi", len(r.pezzi), lambda: avanza("Misuro le forme", 0.5))
         return SimpleNamespace(forme=[SimpleNamespace(n_dritti=int(k % 4 == 0)) for k in range(len(r.pezzi))], T=None, M=None)
 
-    def griglie(self, ind, angoli, dichiarati):
-        self._passo("griglia", dichiarati, lambda: None)
-        return [(COLONNE, len(ind.forme) // COLONNE, 0.0)]
+    def griglia(self, ind, img, angoli, dichiarati, righe, colonne, avanza):
+        self._passo("griglia", dichiarati, lambda: avanza(0.5))
+        return Allineamento(angoli, righe or len(ind.forme) // COLONNE, colonne or COLONNE, 20, 1.0, 0.0)
 
-    def risolvi(self, ind, img, angoli, righe, colonne, fissi, vietati, avanza):
+    def risolvi(self, ind, img, angoli, righe, colonne, fissi, vietati, avanza, dichiarati, imposte):
         self._passo("soluzione", (righe, colonne, fissi, vietati), lambda: avanza("Metto i primi pezzi", 0.5))
         n = righe * colonne
         return montato(righe, colonne, np.arange(n), fissi, vietati), np.zeros((n, n, 4), np.float32)
@@ -134,8 +135,8 @@ def recita(m: pytest.MonkeyPatch) -> Passi:
     """Mette i conti recitati al posto di quelli veri."""
     p = Passi()
     for dove, nome, finto in ((motore, "analizza_foto", p.analizza), (motore, "raccogli", p.raccogli),
-                              (soluzione, "prepara", p.indizi), (soluzione, "griglie", p.griglie),
-                              (motore.rf, "scegli_griglia", lambda *_: None), (soluzione, "risolvi", p.risolvi),
+                              (soluzione, "prepara", p.indizi), (soluzione, "trova_griglia", p.griglia),
+                              (soluzione, "risolvi", p.risolvi),
                               (soluzione, "rifai", p.rifai), (disegni, "disegna_montato", p.disegna),
                               (tavolo, "disegna", p.tavolo), (motore, "CALMA", 0.05)):
         m.setattr(dove, nome, finto)

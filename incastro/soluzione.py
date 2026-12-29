@@ -37,18 +37,35 @@ class Indizi:
     misura: float                       # lato di una casella, sul piano del tavolo
     T: np.ndarray                       # pezzi messi dritti nei quattro giri, in Lab
     M: np.ndarray                       # le loro maschere
-    S: np.ndarray                       # costo di ogni coppia di lati (4N, 4N)
+    combaci: fo.Combaci                 # quanto si scostano le forme di ogni sporgenza e di ogni incavo
+    colore: np.ndarray                  # e i colori ai due lati del taglio
+    pesi: so.Pesi = field(default_factory=so.Pesi)      # quanto contano: dipende da come sono venute le foto
 
-    # su disco bastano metà cifre: cento megabyte invece di duecento
+    # su disco bastano metà cifre
     def __getstate__(self) -> dict:
-        return self.__dict__ | {k: getattr(self, k).astype(np.float16) for k in "TMS"}
+        c = self.combaci
+        return self.__dict__ | {"T": self.T.astype(np.float16), "M": self.M.astype(np.float16), "_S": None,
+                                "colore": self.colore.astype(np.float16),
+                                "combaci": fo.Combaci(c.sporgenze, c.incavi, c.scarto.astype(np.float16), c.gioco)}
 
     def __setstate__(self, stato: dict) -> None:
-        self.__dict__.update(stato | {k: stato[k].astype(np.float32) for k in "TMS"})
+        self.__dict__.update(stato | {k: stato[k].astype(np.float32) for k in ("T", "M", "colore")})
+        self.combaci.scarto = self.combaci.scarto.astype(np.float32)
 
     @property
     def tipi(self) -> np.ndarray:
         return np.array([f.tipi if f is not None else (fo.IGNOTO,) * 4 for f in self.forme])
+
+    @property
+    def S(self) -> np.ndarray:
+        """Costo di ogni coppia di lati (4N, 4N)."""
+        if getattr(self, "_S", None) is None:
+            self._S = so.matrice_lati(self.forme, self.combaci, self.colore, self.pesi)
+        return self._S
+
+    def tara(self, pesi: so.Pesi) -> None:
+        if pesi != self.pesi:
+            self.pesi, self._S = pesi, None
 
 
 @dataclass
@@ -65,6 +82,7 @@ class Montato:
     angoli: np.ndarray                  # i quattro angoli della figura, corretti
     costo: float = 0.0
     avanzati: list[int] = field(default_factory=list)   # pezzi che non hanno trovato posto
+    pesi: so.Pesi | None = None         # quanto contavano gli incastri: chi ricalcola usa gli stessi
 
 
 def prepara(r: Raccolta, avanza: Avanza | None = None) -> Indizi:
@@ -83,10 +101,16 @@ def prepara(r: Raccolta, avanza: Avanza | None = None) -> Indizi:
         if f is not None:
             img, alfa, o, s = ritagli[p]
             colori[p] = co.colori_lati(_scala(f, o, s), img, alfa, (0, 0), misura * s)
-    S = so.matrice_lati(forme, combaci, co.confronta_colori(combaci, colori))
+    colore = co.confronta_colori(combaci, colori)
     dire("Preparo il confronto con la figura", 0.9)
     T, M = cf.impronte(ritagli, forme)
-    return Indizi(forme, misura, cf.in_lab(T), M, S)
+    return misurati(forme, misura, cf.in_lab(T), M, combaci, colore)
+
+
+def misurati(forme: list[fo.Forma | None], misura: float, T: np.ndarray, M: np.ndarray, combaci: fo.Combaci,
+             colore: np.ndarray) -> Indizi:
+    """Gli indizi coi pesi di partenza degli incastri: quelli giusti si imparano mettendo i primi pezzi."""
+    return Indizi(forme, misura, T, M, combaci, colore, so.impara_pesi(combaci, colore, np.zeros((0, 2), int)))
 
 
 def combaci_punti(forme: list[fo.Forma | None]) -> int:
@@ -121,14 +145,78 @@ def _ritagli_foto(lavoro: tuple[Raccolta, list[tuple[int, Pezzo]], float]) -> li
 
 # --- la figura --------------------------------------------------------------------------------
 
-def griglie(ind: Indizi, angoli: np.ndarray, dichiarati: int | None = None, quante: int = 5) -> list:
-    """Le griglie (colonne, righe, penalità) che tornano con i pezzi trovati e la forma della figura."""
+def griglie(ind: Indizi, angoli: np.ndarray, dichiarati: int | None = None) -> list[tuple[int, int]]:
+    """Le griglie (colonne, righe) da provare sulla figura, dalla più plausibile.
+
+    Prima il numero scritto sulla scatola, poi quanti pezzi si sono trovati, poi sempre di più: se si è fotografata
+    una parte sola dei pezzi, la griglia vera è molto più grande. Bastano a un ottavo da quella giusta.
+    """
+    a, b = rf.misure(angoli)
     n = len(ind.forme)
-    bordo = sum(f is not None and f.n_dritti > 0 for f in ind.forme)
-    lati = np.hypot(*(np.roll(angoli, -1, 0) - angoli).T)
-    prop = float((lati[0] + lati[2]) / max(lati[1] + lati[3], 1e-6))
-    cand = so.dimensioni_possibili(n, bordo, prop, dichiarati)
-    return [c for c in cand[:quante] if c[2] < cand[0][2] + 6] if cand else []
+    prove: list[tuple[int, int]] = []
+    totali: list[float] = []
+    for tot in [dichiarati or n, n, *(n * 1.25 ** k for k in range(1, 40) if n * 1.25 ** k < max(2200, 1.6 * n)), 0.8 * n]:
+        if all(abs(np.log(tot / t)) > 0.12 for t in totali):
+            totali.append(tot)
+            prove.append((max(2, round(np.sqrt(tot * a / b))), max(2, round(np.sqrt(tot * b / a)))))
+    return prove
+
+
+def trova_griglia(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, dichiarati: int | None = None,
+                  righe: int | None = None, colonne: int | None = None,
+                  avanza: Callable[[float], None] | None = None) -> rf.Allineamento:
+    """Quante righe e colonne ha il puzzle e dove cadono nella figura. `righe` e `colonne` se si sanno già."""
+    angoli, n = np.asarray(angoli, float), len(ind.forme)
+    fisse = (colonne, righe) if righe and colonne else None
+    a = rf.trova_griglia(immagine, angoli, [fisse] if fisse else griglie(ind, angoli, dichiarati), ind.T, ind.M,
+                         ind.forme, n, dichiarati, fisse, avanza)
+    if a is not None and a.quota > 0.35:
+        return a
+    # la figura non aiuta: si va a conti, col numero dei pezzi, quelli di bordo e la forma della figura
+    c, r = fisse or _a_conti(n, sum(f is not None and f.n_dritti > 0 for f in ind.forme), angoli, dichiarati)
+    return rf.Allineamento(angoli, r, c, 0 if a is None else a.ancore, 0.0 if a is None else a.quota, 1.0)
+
+
+def _a_conti(pezzi: int, bordo: int, angoli: np.ndarray, dichiarati: int | None) -> tuple[int, int]:
+    """(colonne, righe) senza guardare la figura: con c colonne e r righe i pezzi sono c*r, quelli di bordo 2(c+r)-4."""
+    a, b = rf.misure(angoli)
+    c, r = np.meshgrid(np.arange(2, 90), np.arange(2, 90), indexing="ij")
+    pena = rf.quante(c * r, pezzi, dichiarati) + (np.log(a / b * r / c) / 0.09) ** 2 / 2
+    if pezzi > 0.8 * (dichiarati or pezzi):
+        pena += np.minimum(np.abs(2 * (c + r) - 4 - bordo) / 3, 6)
+    i, j = np.unravel_index(int(pena.argmin()), pena.shape)
+    return int(c[i, j]), int(r[i, j])
+
+
+def _impara_lati(ind: Indizi, U: np.ndarray, colonne: int, netto: float = 5.0) -> None:
+    """Quanto contano gli incastri in questa partita: si impara dai pezzi che la figura, da sola, mette accanto.
+
+    Con le foto fatte da vicino due lati giusti si scostano di mezzo centesimo di casella, con quelle fatte da
+    lontano di due: lo stesso scarto prima è un no e poi un sì.
+    """
+    u = U.min(2)                                        # (caselle, pezzi)
+    dove, chi = u.argmin(0), u.argmin(1)
+    due = np.partition(u, 1, axis=0)[:2]
+    primi = np.partition(u, 1, axis=1)[:, :2]
+    p = np.nonzero((due[1] - due[0] > netto) & (chi[dove] == np.arange(len(dove)))
+                   & (primi[dove, 1] - primi[dove, 0] > netto / 2))[0]
+    pezzo, giro = np.full(len(u), -1), np.zeros(len(u), int)
+    pezzo[dove[p]], giro[dove[p]] = p, U[dove[p], p].argmin(1)
+    n = 4 * len(ind.forme)
+    quale = [np.full(n, -1), np.full(n, -1)]            # che riga è ogni sporgenza, che colonna ogni incavo
+    for q, lati in zip(quale, (ind.combaci.sporgenze, ind.combaci.incavi), strict=True):
+        q[lati[:, 0] * 4 + lati[:, 1]] = np.arange(len(lati))
+    coppie = []
+    for d, passo in ((1, 1), (2, colonne)):
+        a = np.nonzero(pezzo >= 0)[0]
+        a = a[(a % colonne < colonne - 1) if d == 1 else (a + passo < len(u))]
+        a = a[pezzo[a + passo] >= 0]
+        b = a + passo
+        i, j = 4 * pezzo[a] + (d + giro[a]) % 4, 4 * pezzo[b] + (d + 2 + giro[b]) % 4
+        for x, y in ((i, j), (j, i)):
+            k = np.stack([quale[0][x], quale[1][y]], 1)
+            coppie.append(k[(k >= 0).all(1)])
+    ind.tara(so.impara_pesi(ind.combaci, ind.colore, np.concatenate(coppie)))
 
 
 def _colori_figura(ind: Indizi, FL: np.ndarray, s: so.Soluzione, righe: int, colonne: int) -> np.ndarray:
@@ -152,34 +240,28 @@ def _colori_figura(ind: Indizi, FL: np.ndarray, s: so.Soluzione, righe: int, col
 # --- la soluzione -----------------------------------------------------------------------------
 
 def risolvi(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, colonne: int,
-            fissi: Fissi | None = None, vietati: Vietati | None = None,
-            avanza: Avanza | None = None) -> tuple[Montato, np.ndarray]:
+            fissi: Fissi | None = None, vietati: Vietati | None = None, avanza: Avanza | None = None,
+            dichiarati: int | None = None, imposte: bool = False) -> tuple[Montato, np.ndarray]:
     """Mette ogni pezzo al suo posto. Restituisce il puzzle montato e quanto ogni pezzo somiglia a ogni
     casella (serve a `rifai`).
+
+    Righe e colonne sono quelle che dice la figura: se i pezzi montati dicono altro hanno ragione loro, a meno
+    che non le abbia `imposte` chi usa l'app o che dei pezzi siano già stati messi con le mani.
     """
     dire = avanza or (lambda testo, quota: None)
-    angoli = np.asarray(angoli, float)
-    for prova in range(3):
-        dire("Confronto i pezzi con la figura", 0.0)
-        FL = cf.in_lab(cf.raddrizza(immagine, angoli, righe, colonne).bgr)
-        W = cf.colori_iniziali(ind.T, ind.M, FL, np.ones(FL.shape[:2], np.float32))
-        U, _ = cf.energia_figura(cf.cambia_pezzi(ind.T, W), ind.M, FL, righe, colonne)
-        dire("Metto i primi pezzi", 0.35)
-        sol = so.Solutore(righe, colonne, ind.tipi, ind.S, U, fissi, vietati)
-        s = sol.ripassa(sol.cresci(sol.partenze()), giri=6)
-        salto = _bordo_spostato(ind.tipi, s, righe, colonne)
-        if salto == (0, 0) or prova == 2:
-            break
-        # la figura era presa una fila più in là: si vede perché i lati dritti non stanno sul bordo
-        angoli = rf.sposta(angoli, righe, colonne, -salto[0], -salto[1])
+    dire("Confronto i pezzi con la figura", 0.0)
+    angoli, righe, colonne, s, W = _primo_giro(ind, immagine, np.asarray(angoli, float), righe, colonne, fissi, vietati,
+                                               dire, dichiarati, imposte)
     # secondo giro: figura rimessa in griglia sui pezzi già a posto, colori imparati da loro
     dire("Correggo la figura", 0.6)
+    FL = cf.in_lab(cf.raddrizza(immagine, angoli, righe, colonne).bgr)
     nuovi = rf.riallinea(cf.cambia_pezzi(ind.T, W), ind.M, FL, angoli, righe, colonne, s.pezzo, s.giro)
     if nuovi is not None:
         angoli = nuovi
         FL = cf.in_lab(cf.raddrizza(immagine, angoli, righe, colonne).bgr)
     W = _colori_figura(ind, FL, s, righe, colonne)
     U, _ = cf.energia_figura(cf.cambia_pezzi(ind.T, W), ind.M, FL, righe, colonne)
+    _impara_lati(ind, U, colonne)
     dire("Ripasso tutte le caselle", 0.8)
     sol = so.Solutore(righe, colonne, ind.tipi, ind.S, U, fissi, vietati,
                       lambda q, t: dire("Rifaccio le zone incerte", 0.88 + 0.11 * q) if t == "zone incerte" else None)
@@ -187,7 +269,60 @@ def risolvi(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, c
     b = sol.ripassa(sol.cresci(sol.partenze()))     # ripartire da capo a volte trova di meglio
     s = sol.rifinisci(min(a, b, key=lambda x: x.costo))
     dire("Fatto", 1.0)
-    return descrivi(sol, s, angoli), U
+    return descrivi(sol, s, angoli, ind.pesi), U
+
+
+ATTORNO = 2         # file in più da ogni parte: nel primo giro i pezzi si montano senza sapere dove finisce il puzzle
+
+
+def _primo_giro(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, righe: int, colonne: int, fissi: Fissi | None,
+                vietati: Vietati | None, dire: Avanza, dichiarati: int | None, imposte: bool) -> tuple:
+    """I pezzi messi con la figura così com'è, su una griglia più larga del dovuto: il bordo vero lo mostrano i
+    lati dritti dei pezzi montati, che sono tanti e non si sbagliano tutti insieme."""
+    k = 0 if fissi or vietati else ATTORNO
+    for _ in range(3):
+        larghi, R, C = rf.sposta(angoli, righe, colonne, -k, colonne - 1 + k, -k, righe - 1 + k), righe + 2 * k, colonne + 2 * k
+        FL = cf.in_lab(cf.raddrizza(immagine, larghi, R, C).bgr)
+        dentro = FL[k * cf.R:len(FL) - k * cf.R, k * cf.R:FL.shape[1] - k * cf.R]
+        W = cf.colori_iniziali(ind.T, ind.M, dentro, np.ones(dentro.shape[:2], np.float32))
+        U, _ = cf.energia_figura(cf.cambia_pezzi(ind.T, W), ind.M, FL, R, C)
+        _impara_lati(ind, U, C)
+        dire("Metto i primi pezzi", 0.35)
+        sol = so.Solutore(R, C, ind.tipi, ind.S, U, fissi, vietati, bordo=k == 0)
+        s = sol.ripassa(sol.cresci(sol.partenze()), giri=6)
+        if not k:
+            return angoli, righe, colonne, s, W
+        x0, x1, y0, y1 = _bordi(ind, s, R, C, dichiarati, (colonne, righe) if imposte else None)
+        angoli = rf.sposta(larghi, R, C, x0, x1, y0, y1)
+        righe, colonne = y1 - y0 + 1, x1 - x0 + 1
+        if min(x0, y0) >= 0 and x1 < C and y1 < R:
+            break
+    return angoli, righe, colonne, _ritaglia(s, C, x0, x1, y0, y1), W
+
+
+def _bordi(ind: Indizi, s: so.Soluzione, righe: int, colonne: int, dichiarati: int | None,
+           fisse: tuple[int, int] | None) -> tuple[int, int, int, int]:
+    """Dove cominciano e dove finiscono colonne e righe, secondo i pezzi montati su una griglia più larga."""
+    piene = np.nonzero(s.pezzo >= 0)[0]
+    lati = np.take_along_axis(ind.tipi[s.pezzo[piene]], (np.arange(4) + s.giro[piene][:, None]) % 4, 1)
+    previsti = np.array([ATTORNO, colonne - 1 - ATTORNO, ATTORNO, righe - 1 - ATTORNO], float)
+    return rf.confini(np.stack([piene % colonne, piene // colonne], 1), lati, previsti, len(ind.forme), dichiarati, fisse)
+
+
+def _ritaglia(s: so.Soluzione, colonne: int, x0: int, x1: int, y0: int, y1: int) -> so.Soluzione:
+    """La parte di una soluzione che sta fra quelle colonne e quelle righe."""
+    r, c = np.mgrid[y0:y1 + 1, x0:x1 + 1].reshape(2, -1)
+    righe = len(s.pezzo) // colonne
+    dentro = (r >= 0) & (r < righe) & (c >= 0) & (c < colonne)
+    k = np.where(dentro, r * colonne + c, 0)
+    return so.Soluzione(np.where(dentro, s.pezzo[k], -1), np.where(dentro, s.giro[k], 0))
+
+
+def trova(ind: Indizi, immagine: np.ndarray, angoli: np.ndarray, dichiarati: int | None = None,
+          avanza: Avanza | None = None) -> tuple[Montato, np.ndarray]:
+    """Dalla figura e dal numero scritto sulla scatola al puzzle montato: prima la griglia, poi i pezzi."""
+    a = trova_griglia(ind, immagine, angoli, dichiarati)
+    return risolvi(ind, immagine, a.angoli, a.righe, a.colonne, avanza=avanza, dichiarati=dichiarati)
 
 
 def rifai(ind: Indizi, U: np.ndarray, m: Montato, fissi: Fissi | None = None, vietati: Vietati | None = None,
@@ -195,6 +330,7 @@ def rifai(ind: Indizi, U: np.ndarray, m: Montato, fissi: Fissi | None = None, vi
     """Ricalcola in pochi secondi quando dal tavolo arriva una notizia: un pezzo entra, un altro no."""
     dire = avanza or (lambda testo, quota: None)
     dire("Ricalcolo", 0.0)
+    ind.tara(m.pesi or ind.pesi)
     sol = so.Solutore(m.righe, m.colonne, ind.tipi, ind.S, U, fissi, vietati,
                       lambda q, t: dire("Ricalcolo", 0.2 + 0.7 * q) if t == "zone incerte" else None)
     pezzo, giro = m.pezzo.copy(), m.giro.copy()
@@ -206,26 +342,10 @@ def rifai(ind: Indizi, U: np.ndarray, m: Montato, fissi: Fissi | None = None, vi
         pezzo[c], giro[c] = p, g
     s = sol.rifinisci(sol.ripassa(so.Soluzione(pezzo, giro), giri=16))
     dire("Fatto", 1.0)
-    return descrivi(sol, s, m.angoli)
+    return descrivi(sol, s, m.angoli, ind.pesi)
 
 
-def _bordo_spostato(tipi: np.ndarray, s: so.Soluzione, righe: int, colonne: int) -> tuple[int, int]:
-    """Di quante caselle (colonne, righe) è spostato tutto il puzzle: lo dicono i pezzi col lato dritto."""
-    fuori = []
-    piene = np.nonzero(s.pezzo >= 0)[0]
-    lati = np.array([np.roll(tipi[s.pezzo[c]], -int(s.giro[c])) for c in piene]).reshape(-1, 4) == fo.DRITTO
-    r, c = np.divmod(piene, colonne)
-    for prima, dopo, dove, quante in ((3, 1, c, colonne), (0, 2, r, righe)):
-        conta = np.zeros(2 * quante + 1, int)       # quanti lati dritti tornerebbero, per ogni salto
-        for lato, meta in ((prima, 0), (dopo, quante - 1)):
-            salti, n = np.unique(dove[lati[:, lato]] - meta, return_counts=True)
-            conta[salti + quante] += n
-        k = int(conta.argmax()) - quante
-        fuori.append(k if conta[k + quante] > 2 * conta[quante] + 4 else 0)
-    return fuori[0], fuori[1]
-
-
-def descrivi(sol: so.Solutore, s: so.Soluzione, angoli: np.ndarray) -> Montato:
+def descrivi(sol: so.Solutore, s: so.Soluzione, angoli: np.ndarray, pesi: so.Pesi | None = None) -> Montato:
     """Quanto fidarsi di ogni pezzo messo."""
     m = sol.margini(s)
     margine = m.dolce
@@ -244,7 +364,7 @@ def descrivi(sol: so.Solutore, s: so.Soluzione, angoli: np.ndarray) -> Montato:
         sic[c] = SICURO
     messi = set(s.pezzo[s.pezzo >= 0].tolist())
     return Montato(sol.R, sol.C, s.pezzo, s.giro, margine, sic, figura, incastro, np.asarray(angoli, float),
-                   s.costo, [p for p in range(sol.P) if p not in messi])
+                   s.costo, [p for p in range(sol.P) if p not in messi], pesi)
 
 
 # --- l'ordine ---------------------------------------------------------------------------------
