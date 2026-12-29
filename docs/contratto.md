@@ -50,6 +50,9 @@ Chi la usa parla italiano, non è un tecnico e ha davanti un tavolo con mille pe
 
 - I **pezzi** per chi usa l'app partono da 1, nell'ordine di lettura sul tavolo. Nel codice Python gli
   indici partono da 0 (`numero = indice + 1`).
+- **Il numero vale finché il pezzo resta dov'era nella foto.** Chi usa l'app lo deve sapere prima di fotografare: dopo le foto
+  i pezzi non si spostano, se non per metterli nel puzzle. Se il tavolo è piccolo si lavora a vassoi: ogni vassoio fotografato
+  per conto suo e lasciato com'è. Se qualcosa si sposta c'è `riconosci`.
 - Le **caselle** del puzzle finito partono da 0, per righe, da in alto a sinistra: `casella = riga * colonne + colonna`.
   Nei testi si scrive «riga 3, colonna 12», contando da 1.
 - `giro`: quale lato del pezzo sta in alto (0..3). `sicurezza`: 0 vuota, 1 dubbio, 2 probabile, 3 sicuro.
@@ -86,10 +89,17 @@ Tutto sulla stessa origine. Ogni richiesta porta la chiave: cookie `incastro`, o
 | `GET /api/puzzle/{id}/tavolo.jpg` | | l'immagine unica intera (scaricamento) |
 | `GET /api/puzzle/{id}/mappa.pdf` | | la guida da stampare |
 | `POST /api/puzzle/{id}/montaggio` | `{azione, casella?, caselle?, modo?}` | `{puzzle: Puzzle, cambiate: [casella]}` |
+| `POST /api/puzzle/{id}/riconosci` | i byte di una foto nuova, di uno o più pezzi | `{larghezza, altezza, pezzi: [{p, c, n, s, casella, g}]}` (pochi secondi) |
 | `POST /api/puzzle/{id}/claude` | `{testo}` oppure `{compito: "scatola" \| "controllo"}` | `Puzzle` |
 | `POST /api/puzzle/{id}/claude/ferma` | `{}` | `Puzzle` |
 | `GET /api/eventi` | | flusso SSE |
 | `POST /mcp`, `POST /mcp/{id}` | MCP, `Authorization: Bearer` | strumenti per Claude, solo da questo computer |
+
+`riconosci` risponde a «che pezzo è?»: durante il montaggio i pezzi si spostano, e il numero vale solo per il posto in cui
+stavano. Si fotografa quello che si ha in mano (o un mucchietto sparso) e ogni pezzo riprende il suo numero. `p` e `c` sono in
+punti di quella foto (già dritta secondo l'EXIF, larga `larghezza`), `n` null se non è fra i pezzi numerati, `s` 3 sicuro o 1
+dubbio, `casella` null se quel pezzo non ha un posto, `g` di quanti gradi orari va girato rispetto a come sta in quella foto.
+Nel server: `riconosci.in_foto(puzzle, motore, dati) -> dict`.
 
 `azione` del montaggio: `messo`, `tolto`, `non_entra` (vieta quel pezzo lì e ricalcola: qualche secondo),
 `salta` (non lo trovo: torna alla fine), `ordine` con `modo: "bordo" | "righe"`, `azzera`.
