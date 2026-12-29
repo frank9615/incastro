@@ -75,7 +75,8 @@
 
 .s-soluzione .scena {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  container-type: inline-size;
 }
 
 .s-soluzione .tela,
@@ -428,6 +429,46 @@
 @media (max-width: 1240px) {
   .s-soluzione .consolle {
     padding-left: 16px;
+  }
+}
+
+/* col pannello di Claude aperto su uno schermo piccolo la scena si stringe: i comandi ci stanno tutti lo stesso */
+@container (max-width: 640px) {
+  .s-soluzione .consolle {
+    gap: 8px 14px;
+    padding: 0 10px 0 14px;
+  }
+
+  .s-soluzione .consolle .fila {
+    gap: 6px;
+  }
+
+  .s-soluzione .consolle .fila .bottone {
+    padding-inline: 9px;
+  }
+
+  .s-soluzione .cursore {
+    gap: 8px;
+  }
+}
+
+@container (max-width: 570px) {
+  .s-soluzione .consolle .fila .icona {
+    display: none;
+  }
+}
+
+@container (max-width: 480px) {
+  .s-soluzione .consolle .fila .bottone {
+    gap: 0;
+    padding-inline: 10px;
+    font-size: 0;
+  }
+
+  .s-soluzione .consolle .fila .icona {
+    display: block;
+    width: 20px;
+    height: 20px;
   }
 }
 

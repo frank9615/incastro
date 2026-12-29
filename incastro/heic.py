@@ -33,7 +33,7 @@ def in_jpeg(dati: bytes | Path) -> bytes | Path:
         try:
             (_windows if sys.platform == "win32" else _mac)(foto, jpeg)
             return jpeg.read_bytes()
-        except Exception as e:          # noqa: BLE001  gli errori di Windows non hanno un tipo in comune
+        except Exception as e:          # gli errori di Windows non hanno un tipo in comune
             raise NonSiApre(
                 "Questo computer non sa aprire le foto HEIC dell'iPhone. Mandale dal telefono, con il codice da "
                 "inquadrare: arrivano già nel formato giusto."
@@ -54,7 +54,13 @@ def _windows(foto: Path, jpeg: Path) -> None:
     from System import GC, String, UInt16
     from System.IO import File
     from System.Windows.Media.Imaging import (
-        BitmapCacheOption, BitmapCreateOptions, BitmapDecoder, BitmapFrame, BitmapMetadata, JpegBitmapEncoder)
+        BitmapCacheOption,
+        BitmapCreateOptions,
+        BitmapDecoder,
+        BitmapFrame,
+        BitmapMetadata,
+        JpegBitmapEncoder,
+    )
     dentro, fuori = File.OpenRead(str(foto)), File.Create(str(jpeg))
     try:
         quadro = BitmapDecoder.Create(dentro, BitmapCreateOptions.PreservePixelFormat,
