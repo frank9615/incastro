@@ -37,14 +37,14 @@ Chi la usa parla italiano, non è un tecnico e ha davanti un tavolo con mille pe
 | server | `server.py`, `rete.py`, `__main__.py` (e i ritocchi necessari a `motore.py`, `progetto.py`, `guida.py`) |
 | claude | `strumenti.py`, `aiutante.py`, `viste.py`, `claude.py`, `mcp.py` |
 | mappa | `web/mappa.js` |
-| ingresso | `web/inizio.js`, `web/fasi/figura.js`, `web/fasi/foto.js` |
-| soluzione | `web/fasi/soluzione.js`, `web/fasi/montaggio.js`, `web/claude.js` |
+| ingresso | `web/inizio.js`, `web/fasi/figura.js`, `web/fasi/foto.js` e i CSS accanto |
+| soluzione | `web/fasi/soluzione.js`, `web/fasi/montaggio.js`, `web/claude.js` e i CSS accanto |
 | telefono | `web/telefono.html`, `web/telefono.js`, `web/telefono.css` |
 | ritaglio | `pezzi.py`, la funzione `giudizio` di `motore.py`, `prove/prova_pezzi.py` |
 | conti | `forma.py`, `mosaico.py`, `raccolta.py`, `confronto.py`, `riferimento.py`, `solutore.py`, `soluzione.py`, `colore.py` |
 | test | `test/` |
 | pacchetto | `impacchetta/`, `README.md`, `stampa.py`, icona |
-| coordinamento | `web/index.html`, `web/stile.css`, `web/nucleo.js`, `docs/` |
+| coordinamento | `web/index.html`, `web/app.js`, `web/ossatura.css`, `web/stile.css`, `web/nucleo.js`, `web/icone.js`, `docs/` |
 
 ## Numeri
 
@@ -199,13 +199,30 @@ Le funzioni pesanti (`motore.ricalcola`, `motore.caldo`, `viste.*`, `anteprima`)
 Percorsi della pagina: `#/` elenco, `#/p/<id>/figura`, `/foto`, `/soluzione`, `/montaggio`.
 
 Niente framework e niente passaggi di costruzione: moduli ES, CSS a mano, tutto servito dall'app (nessuna
-risorsa da internet: deve andare anche senza rete). `web/nucleo.js` ha lo stato, le chiamate, gli eventi e i
-pezzi comuni; `web/stile.css` i colori, i caratteri e i componenti. Leggerli prima di scrivere una schermata:
-si usano quelli, non se ne inventano altri.
+risorsa da internet: deve andare anche senza rete). Prima di scrivere una schermata leggere per intero `web/stile.css`
+(colori, carattere, bottoni, campi, `numero`, `stato`, `nota`, `banco`, `scena`, `pannello`, `attrezzi`, `al-centro`),
+`web/nucleo.js` (`h`, `icona`, `bottone`, `numeroPezzo`, `avanzamento`, `api`, `avviso`, `guaio`, `dialogo`, `conferma`,
+`conta`, `plurale`, `posto`, `quando`) e `web/app.js` (testata, fasi, pannello di Claude, telefono): si usano quelli, non
+se ne inventano altri. Le icone sono in `web/icone.js` (Phosphor, licenza MIT, nomi italiani): se ne manca una si prende
+da lì e si aggiunge.
+
+Il senso dei colori: il blu della penna è ciò che si preme; il giallo del segnale sta solo sulle foto e indica una cosa
+alla volta, quella da guardare adesso; attorno alle foto il fondo è scuro e neutro; il resto è il cartone grigio
+azzurro del dorso dei pezzi. I numeri dei pezzi si scrivono sempre con `numeroPezzo`.
 
 Ogni schermata è un modulo con `export function monta(radice, ctx)` che riempie `radice` e restituisce
-`{aggiorna(puzzle), smonta()}`. `aggiorna` arriva a ogni cambiamento: non deve ricostruire tutto né far perdere
-la posizione o quello che si sta scrivendo.
+`{aggiorna(puzzle), smonta()}`. `aggiorna` arriva subito dopo `monta` e poi a ogni cambiamento: non deve ricostruire tutto
+né far perdere la posizione o quello che si sta scrivendo. Il suo CSS sta nel file accanto (stesso nome, già collegato in
+`index.html`) e ogni regola comincia con la classe della schermata: `.s-inizio`, `.s-figura`, `.s-foto`, `.s-soluzione`,
+`.s-montaggio`, `.pannello-claude`.
+
+`ctx` ha: `puzzle` e `stato` (sempre gli ultimi), `base`, `get/post/put/del/carica` relative al puzzle (se la risposta è un
+`Puzzle` la pagina si aggiorna da sola), `scena('tavolo' | 'montato')`, `strato(nome, scena)` pronto per la mappa,
+`pezzo(n, px)` l'indirizzo del ritaglio, `vai(fase)`, `su('lavoro' | 'claude' | 'evidenzia', fn)` che si toglie da solo,
+`evidenzia([numeri])`, `chiedi(testo)`, `telefono()`. Gli avanzamenti arrivano solo con `su('lavoro')`; `aggiorna` arriva
+quando un lavoro comincia o finisce. L'elenco iniziale riceve invece `{stato, api, telefono}` e `aggiorna(stato)`.
+
+Se per arrivare a una fase manca qualcosa la schermata si apre lo stesso e dice che cosa manca e dove farlo.
 
 ### Mappa
 
