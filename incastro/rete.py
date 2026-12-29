@@ -78,13 +78,35 @@ def guarda() -> tuple[str | None, str | None]:
     return migliore, vpn
 
 
+def _reti_in_uso() -> int:
+    """Che tipo di reti sta usando Windows: 1 dominio, 2 privata, 4 pubblica, anche sommate."""
+    import ctypes
+    import uuid
+
+    def nome(testo: str) -> ctypes.Array:
+        return ctypes.create_string_buffer(uuid.UUID(testo).bytes_le, 16)
+    ole, muro, quali = ctypes.windll.ole32, ctypes.c_void_p(), ctypes.c_long()
+    inizio = ole.CoInitializeEx(None, 0)
+    try:        # INetFwPolicy2.CurrentProfileTypes: è l'ottava voce della sua tabella
+        if ole.CoCreateInstance(nome("E2B3C97F-6AE1-41AC-817A-F6F92166D7DD"), None, 1,
+                                nome("98325047-C671-4174-8D81-DEFCD3F03186"), ctypes.byref(muro)):
+            return 7
+        voci = ctypes.cast(ctypes.cast(muro, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        male = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p)(voci[7])(muro, ctypes.addressof(quali))
+        ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(voci[2])(muro)      # Release
+        return 7 if male else quali.value
+    finally:
+        if inizio >= 0:
+            ole.CoUninitialize()
+
+
 def bloccato_da_windows() -> bool:
-    """Vero se Windows ha una regola che chiude la porta a questo programma: la crea chi, alla domanda sul
-    permesso, risponde Annulla. Dopo non chiede più, e il telefono non si collega senza un perché."""
+    """Vero se Windows ha una regola che chiude la porta a questo programma, per una delle reti di adesso. La crea chi,
+    alla domanda sul permesso, risponde Annulla: dopo non chiede più, e il telefono non si collega senza un perché."""
     if sys.platform != "win32":
         return False
     import winreg
-    io_sono = os.path.normcase(psutil.Process().exe())
+    io_sono, tipi = os.path.normcase(psutil.Process().exe()), {"Domain": 1, "Private": 2, "Public": 4}
     dove = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules"
     try:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, dove) as k:
@@ -94,7 +116,9 @@ def bloccato_da_windows() -> bool:
                     continue
                 programma = re.search(r"\|App=([^|]+)", regola)
                 if programma and os.path.normcase(os.path.expandvars(programma[1])) == io_sono:
-                    return True
+                    per = sum(tipi.get(t, 0) for t in set(re.findall(r"\|Profile=(\w+)", regola))) or 7
+                    if per & _reti_in_uso():
+                        return True
     except OSError:
         return False    # senza poter leggere le regole non si accusa nessuno
     return False
@@ -107,8 +131,8 @@ def avviso(indirizzo: str | None, vpn: str | None) -> str | None:
     if vpn:
         return f"È accesa una VPN ({vpn}) che può bloccare il telefono. Se non si collega, spegnila mentre usi Incastro."
     if bloccato_da_windows():
-        return ("Windows non lascia entrare il telefono. Apri «Consenti app tramite Windows Firewall», cerca "
-                "Incastro e spunta le caselle Privata e Pubblica.")
+        return ("Se il telefono non si collega è Windows che non lo lascia entrare. Cerca «Consenti app tramite Windows "
+                "Firewall» nel menu Start, trova Incastro nell'elenco e spunta le caselle Privata e Pubblica.")
     return None
 
 
