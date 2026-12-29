@@ -58,7 +58,7 @@ if WINDOWS:
     # il nome che Windows mostra quando chiede il permesso per la rete e in Gestione attività
     from PyInstaller.utils.win32 import versioninfo as v
     numeri = tuple(int(n) for n in (VERSIONE.split(".") + ["0"] * 4)[:4])
-    voci = {"FileDescription": "Incastro", "ProductName": "Incastro", "CompanyName": "Incastro",
+    voci = {"FileDescription": "Incastro", "ProductName": "Incastro", "CompanyName": "Diluxon",
             "InternalName": "Incastro", "OriginalFilename": "Incastro.exe", "FileVersion": VERSIONE,
             "ProductVersion": VERSIONE}
     informazioni = v.VSVersionInfo(ffi=v.FixedFileInfo(filevers=numeri, prodvers=numeri), kids=[

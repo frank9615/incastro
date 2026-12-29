@@ -303,6 +303,8 @@ def _avvia(argomenti: list[str] | None) -> int:
         return 1
     if blocco is None:
         return 0
+    if WINDOWS:     # lo cerca l'installatore, che con l'app aperta non può aggiornarla né toglierla
+        ctypes.windll.kernel32.CreateMutexW(None, False, "it.diluxon.incastro")
     app = Incastro(cartella, o.porta, blocco)
     try:
         if o.senza_finestra:
