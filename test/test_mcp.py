@@ -127,7 +127,7 @@ def test_argomenti_raddrizzati(pagina):
     ("somma", {"a": [1]}, "un numero intero"),
     ("guarda", {"pezzi": []}, "da 1 a 3"),
     ("guarda", {"pezzi": [1, 2, 3, 4]}, "qui sono 4"),
-    ("guarda", {"pezzi": [0]}, "«pezzi[1]» deve stare fra 1"),
+    ("guarda", {"pezzi": [0]}, "«pezzi[1]» parte da 1"),
     ("guarda", {"pezzi": "molti"}, "un numero intero"),
     ("mosse", {"mosse": [{"verso": "su"}]}, "manca pezzo"),
     ("mosse", {"mosse": [{"pezzo": 1, "verso": "destra"}]}, "su, giù"),

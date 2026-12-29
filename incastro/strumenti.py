@@ -267,9 +267,10 @@ def dubbi(puzzle: Puzzle, motore: Motore) -> list[int]:
 
 # --- la figura --------------------------------------------------------------------------------
 
-def raffina(im: np.ndarray, angoli: np.ndarray, raggio: float = 0.022) -> tuple[np.ndarray, list[bool]]:
-    """Porta ogni lato sul bordo netto più vicino, se c'è: Claude vede bene qual è la figura ma sbaglia di qualche
-    punto, mentre il confine della stampa è una riga dritta e si misura. Dice anche su quali lati l'ha trovato."""
+def raffina(im: np.ndarray, angoli: np.ndarray, raggio: float = 0.006) -> tuple[np.ndarray, list[bool]]:
+    """Porta ogni lato sul bordo della stampa, se ce n'è uno netto lì vicino: Claude vede bene qual è la figura e
+    sbaglia di pochi punti, ma il confine della stampa è una riga dritta e si misura. Dice su quali lati l'ha
+    trovato; dove non c'è resta la proposta."""
     q = np.asarray(angoli, float)
     h, w = im.shape[:2]
     diagonale = np.hypot(*(q[2] - q[0]))
@@ -279,44 +280,69 @@ def raffina(im: np.ndarray, angoli: np.ndarray, raggio: float = 0.022) -> tuple[
     linee, trovati = [], []
     for k in range(4):
         a, b = q[k], q[(k + 1) % 4]
-        n = np.array([a[1] - b[1], b[0] - a[0]]) / max(np.hypot(*(b - a)), 1e-6)
-        scarti = _bordo_netto(lab, a * s, b * s, n, raggio * diagonale * s)
+        n = np.array([a[1] - b[1], b[0] - a[0]]) / max(np.hypot(*(b - a)), 1e-6)       # guarda verso il disegno
+        margine = _sul_margine(a, b, w, h)
+        scarti = _bordo_netto(lab, a * s, b * s, n, raggio * diagonale * s, solo_tinta_unita=margine)
         if scarti is not None:
             linee.append((a + n * scarti[0] / s, b + n * scarti[1] / s))
-        else:       # senza niente attorno la figura arriva al margine dell'immagine
-            linee.append((_al_margine(a, w, h), _al_margine(b, w, h)) if _sul_margine(a, b, w, h) else (a, b))
-        trovati.append(scarti is not None)
+        else:       # senza niente attorno il disegno arriva al margine dell'immagine
+            linee.append((_al_margine(a, w, h), _al_margine(b, w, h)) if margine else (a, b))
+        trovati.append(scarti is not None or margine)
     nuovi = np.array([_incrocio(linee[k - 1], linee[k]) for k in range(4)])
-    lontano = np.hypot(*(nuovi - q).T) > 2 * raggio * diagonale
+    lontano = np.hypot(*(nuovi - q).T) > 2.5 * raggio * diagonale
     nuovi[lontano] = q[lontano]
     return np.clip(nuovi, 0, (w, h)), trovati
 
 
-def _bordo_netto(lab: np.ndarray, a: np.ndarray, b: np.ndarray, n: np.ndarray,
-                 ampio: float) -> tuple[float, float] | None:
-    """Di quanto spostare i due capi di un lato perché corra su un salto di colore lungo quasi tutto il lato."""
+def _bordo_netto(lab: np.ndarray, a: np.ndarray, b: np.ndarray, n: np.ndarray, ampio: float,
+                 solo_tinta_unita: bool = False) -> tuple[float, float] | None:
+    """Di quanto spostare i due capi di un lato perché corra sul bordo della stampa: un salto di colore lungo quasi
+    tutto il lato. Attorno a una figura ci sono spesso più righe parallele (cornice, filetto, margine bianco): quella
+    buona ha il disegno da una parte e una tinta unita dall'altra."""
     r = max(4, int(np.ceil(ampio)))
     t = np.linspace(0.05, 0.95, 180)
-    P = a + (b - a) * t[:, None, None] + n * np.arange(-r - 3, r + 4)[None, :, None]
+    P = a + (b - a) * t[:, None, None] + n * np.arange(-r - 7, r + 8)[None, :, None]
     striscia = cv2.remap(lab, P[..., 0].astype(np.float32), P[..., 1].astype(np.float32), cv2.INTER_LINEAR,
                          borderMode=cv2.BORDER_REPLICATE)
-    # il salto fra i tre punti prima e i tre dopo, in ogni posto della striscia
+    # fra una colonna e l'altra: i tre punti prima contro i tre dopo
     somma = np.cumsum(np.pad(striscia, ((0, 0), (1, 0), (0, 0))), axis=1)
     medie = (somma[:, 3:] - somma[:, :-3]) / 3
-    salto = np.linalg.norm(medie[:, 3:] - medie[:, :-3], axis=2)
-    forza = np.clip((salto - 5) / 15, 0, 1)
-    m = forza.shape[1]
-    da, fino = np.meshgrid(np.arange(m), np.arange(m), indexing="ij")
-    voti = np.zeros((m, m))
-    for riga, x in zip(forza, (t - t[0]) / (t[-1] - t[0]), strict=True):
-        voti += riga[np.round(da * (1 - x) + fino * x).astype(int)]
-    voti /= len(t)
+    salto = np.linalg.norm(medie[:, 3:] - medie[:, :-3], axis=2)[:, 4:-4]
+    m, x = salto.shape[1], (t - t[0]) / (t[-1] - t[0])
     posto = np.arange(m) - (m - 1) / 2
-    vicino = np.exp(-(((posto[:, None] + posto[None]) / 2 / (0.45 * r)) ** 2) / 2)
-    storto = np.abs(da - fino) > max(3, 0.6 * r)
-    i, j = np.unravel_index(np.argmax(voti * vicino * ~storto), voti.shape)
-    if voti[i, j] < 0.55:
+    da, fino = np.meshgrid(np.arange(m), np.arange(m), indexing="ij")
+    # quanto è forte, e quanto è proprio lì il punto più forte: una riga di traverso incrocia il bordo e basta
+    forza = np.clip((salto - 5) / 15, 0, 1)
+    cima = salto / np.maximum(cv2.dilate(salto, np.ones((1, 7), np.uint8)), 1e-3)
+    voti, buoni = np.zeros((m, m)), np.zeros((m, m))
+    for f, k, u in zip(forza, cima, x, strict=True):
+        qui = np.round(da * (1 - u) + fino * u).astype(int)
+        voti += f[qui]
+        buoni += (f * k)[qui]
+    lontano = (posto[:, None] + posto[None]) / 2 / r
+    buoni *= (buoni > 0.72 * voti) * (np.abs(da - fino) <= max(3, 0.6 * r)) * np.exp(-((lontano / 0.6) ** 2) / 2)
+    voti /= len(t)
+    scelta = None
+    for _ in range(6):
+        i, j = np.unravel_index(np.argmax(buoni), buoni.shape)
+        if voti[i, j] < 0.55:
+            break
+        colonne = np.round(i + (j - i) * x).astype(int) + 4       # la prima delle tre medie prima del salto
+        righe = np.arange(len(t))
+        fuori, dentro = (np.median(np.abs(v - np.median(v, 0)), 0).sum() for v in
+                         (medie[righe, colonne - 1], medie[righe, colonne + 4]))
+        disegno = float(np.clip((dentro - fuori) / 10, 0, 1))
+        voto = buoni[i, j] * (1 + 0.6 * disegno)
+        if solo_tinta_unita and fuori > 4:
+            pass        # al margine dell'immagine: fuori c'è ancora disegno, quindi non è il bordo
+        elif disegno < 0.2 and abs(lontano[i, j]) > 0.4:
+            pass        # tinta unita anche dentro: è un filetto della cornice
+        elif scelta is None or voto > scelta[0]:
+            scelta = (voto, i, j)
+        buoni[max(0, i - 3):i + 4, max(0, j - 3):j + 4] = 0
+    if scelta is None:
         return None
+    _, i, j = scelta
     pende = (posto[j] - posto[i]) / (t[-1] - t[0])      # la striscia non arriva ai capi: si prolunga
     return float(posto[i] - pende * t[0]), float(posto[j] + pende * (1 - t[-1]))
 
@@ -575,7 +601,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         ancora niente di questo puzzle."""
         return racconta_stato(p, motore)
 
-    @mcp.strumento("guarda_figura", {
+    @mcp.strumento("guarda_figura", proprieta={
         "griglia": {"type": "boolean", "description": "true: la figura divisa nelle caselle del puzzle."}},
         racconto=lambda a: "Guarda la figura divisa in caselle" if a.get("griglia") else "Guarda la figura")
     def guarda_figura(p, griglia=False):
@@ -598,12 +624,13 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             testo += f" Angoli già salvati ({'dall utente, a mano' if f['da'] == 'mano' else 'da te'}): {angoli}."
         return [testo, Immagine(dati)]
 
-    @mcp.strumento("imposta_figura", {
+    @mcp.strumento("imposta_figura", proprieta={
         "angoli": {"type": "array", "minItems": 4, "maxItems": 4, "items": PUNTO,
                    "examples": [[[210, 180], [905, 176], [911, 1130], [204, 1138]]],
                    "description": "I quattro angoli come [x, y]: alto a sinistra, alto a destra, basso a destra, basso a "
                    "sinistra del disegno visto dritto (se la foto è girata, l'alto è quello del disegno)."},
-        "titolo": {"type": "string", "description": "Il titolo scritto sulla scatola."},
+        "titolo": {"type": "string", "description": "Il titolo scritto sulla scatola. Se non c'è, due o quattro parole che "
+                   "dicono che cosa si vede: è il nome con cui l'utente ritroverà questo puzzle nell'app."},
         "marca": {"type": "string", "description": "Chi fa il puzzle, se si legge."},
         "pezzi_dichiarati": {"type": "integer", "minimum": 4, "maximum": 60000,
                              "description": "Quanti pezzi dice la scatola, se si legge."}}, solo_lettura=False,
@@ -611,8 +638,9 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
     def imposta_figura(p, angoli=None, titolo=None, marca=None, pezzi_dichiarati=None):
         """Salva quello che hai letto nell'immagine caricata. Passa solo le voci che conosci davvero. Gli angoli sono
         quelli del disegno che si ottiene montando il puzzle, non quelli della scatola, in punti dell'immagine di
-        guarda_figura. L'app li porta da sola sul bordo netto più vicino e ti rimanda i quattro angoli ingranditi:
-        controlla che le linee verdi corrano sul confine del disegno."""
+        guarda_figura. La prima volta l'app li porta sul bordo netto più vicino, se ce n'è uno; poi ti rimanda i quattro
+        angoli ingranditi, con le linee verdi che devono correre sul confine del disegno. Se la richiami, gli angoli
+        nuovi restano esattamente come li dai."""
         f = p.copia()["figura"]
         if not f:
             raise ErroreStrumento("L'utente non ha ancora caricato la figura del puzzle finito.")
@@ -626,7 +654,9 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             if guaio:
                 raise ErroreStrumento(f"Questi angoli non tornano: {guaio}. L'immagine di guarda_figura è larga "
                                       f"{round(w * s)} e alta {round(h * s)} punti.")
-            nuovi, trovati = raffina(p.leggi_figura(), np.clip(q, 0, (w, h)))
+            nuovi = np.clip(q, 0, (w, h))
+            if f["da"] == "prova":      # dopo, Claude sta correggendo guardando da vicino: ha ragione lui
+                nuovi, _ = raffina(p.leggi_figura(), nuovi)
         voci = {k: v.strip()[:120] if isinstance(v, str) else v for k, v in
                 (("titolo", titolo), ("marca", marca), ("dichiarati", pezzi_dichiarati)) if v}
         with p as d:
@@ -640,13 +670,14 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         if nuovi is None:
             return " ".join(esito) or "Non hai passato niente da salvare."
         annota(p, "Segnati gli angoli della figura")
-        esito.append(f"Angoli salvati: su {sum(trovati)} lati c'era un bordo netto e la linea ci è stata portata sopra. "
-                     "Ecco i quattro angoli ingranditi: il disegno del puzzle deve stare tutto dentro le linee verdi e "
-                     "arrivarci contro. Se una linea corre su una cornice, su un margine bianco o in mezzo al disegno, "
-                     "richiama imposta_figura con gli angoli corretti; se va bene hai finito.")
+        salvati = np.round(nuovi * viste.scala_vista(w, h)).astype(int).tolist()
+        esito.append(f"Angoli salvati: {salvati}. Eccoli ingranditi: il disegno del puzzle deve stare tutto dentro le linee "
+                     "verdi e arrivarci contro. Uno scarto di qualche punto non conta. Solo se una linea corre su una "
+                     "cornice, su un margine bianco o in mezzo al disegno richiama imposta_figura con gli angoli corretti: "
+                     "resteranno come li dai.")
         return [" ".join(esito), Immagine(viste.angoli_da_vicino(p, nuovi))]
 
-    @mcp.strumento("guarda_tavolo", {
+    @mcp.strumento("guarda_tavolo", proprieta={
         "pezzi": PEZZI | {"maxItems": 60}, "parte": {"type": "integer", "minimum": 1, "maximum": viste.PARTI}},
         racconto=lambda a: f"Cerca sul tavolo {_i_pezzi(a['pezzi'])}" if a.get("pezzi") else "Guarda il tavolo")
     def guarda_tavolo(p, pezzi=None, parte=None):
@@ -659,17 +690,17 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             f"Il tavolo coi suoi {len(t['pezzi'])} pezzi" + (f", parte {parte} di {viste.PARTI}." if parte else ".")]
         return ["\n".join(testo), Immagine(viste.tavolo(p, numeri or None, None if numeri else parte))]
 
-    @mcp.strumento("guarda_pezzi", {"pezzi": PEZZI | {"maxItems": FOGLIO}}, ["pezzi"],
+    @mcp.strumento("guarda_pezzi", proprieta={"pezzi": PEZZI | {"maxItems": FOGLIO}}, obbligatori=["pezzi"],
                    racconto=lambda a: f"Guarda da vicino {_i_pezzi(a['pezzi'])}")
     def guarda_pezzi(p, pezzi):
         """Alcuni pezzi grandi, uno accanto all'altro, ognuno col suo numero e la casella dove va. Quelli che hanno un
         posto sono girati come staranno nel puzzle."""
         return Immagine(viste.pezzi(p, _esistono(len(scena_tavolo(p)["pezzi"]), pezzi)))
 
-    @mcp.strumento("guarda_zona", {
+    @mcp.strumento("guarda_zona", proprieta={
         "da": CASELLA | {"description": "L'angolo in alto a sinistra della zona, per esempio «r3 c5»."},
         "a": CASELLA | {"description": "L'angolo in basso a destra. Se manca, si vede `da` con due caselle attorno."}},
-        ["da"], racconto=lambda a: f"Guarda la zona {_a_voce(a['da'])}")
+        obbligatori=["da"], racconto=lambda a: f"Guarda la zona {_a_voce(a['da'])}")
     def guarda_zona(p, da, a=None):
         """Una zona del puzzle finito, due volte alla stessa scala: la figura e i pezzi montati, coi loro numeri.
         Numero bianco: sicuro; giallo: probabile; rosso: dubbio; verde: già messo dall'utente. I numeri arrivano anche
@@ -694,7 +725,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             righe.append(f"r{r + 1}: {', '.join(voci)}")
         return ["\n".join(righe), Immagine(viste.zona(p, r0, c0, r1, c1, None if a else [n]))]
 
-    @mcp.strumento("confronta", {"caselle": CASELLE | {"maxItems": CONFRONTI}}, ["caselle"],
+    @mcp.strumento("confronta", proprieta={"caselle": CASELLE | {"maxItems": CONFRONTI}}, obbligatori=["caselle"],
                    racconto=lambda a: (f"Confronta {len(a['caselle'])} caselle con la figura" if len(a["caselle"]) > 1
                                        else f"Confronta con la figura {_a_voce(a['caselle'][0])}"))
     def confronta(p, caselle):
@@ -706,7 +737,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         quali = list(dict.fromkeys(o.casella(c) for c in caselle))
         return ["\n".join(o.riga(c) for c in quali), Immagine(viste.confronti(p, quali))]
 
-    @mcp.strumento("dubbi", {"quanti": {"type": "integer", "minimum": 1, "maximum": 150,
+    @mcp.strumento("dubbi", proprieta={"quanti": {"type": "integer", "minimum": 1, "maximum": 150,
                                         "description": "Quante caselle al massimo (di solito 60)."}},
                    racconto="Apre l'elenco dei dubbi")
     def elenco_dubbi(p, quanti=60):
@@ -718,7 +749,8 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         risolto(p)
         return racconta_dubbi(p, motore, quanti)
 
-    @mcp.strumento("candidati", {"casella": CASELLA, "pezzi": PEZZI | {"maxItems": 6}}, ["casella"],
+    @mcp.strumento("candidati", proprieta={"casella": CASELLA, "pezzi": PEZZI | {"maxItems": 6}},
+                   obbligatori=["casella"],
                    racconto=lambda a: f"Prova altri pezzi in {_a_voce(a['casella'])}")
     def candidati(p, casella, pezzi=None):
         """I pezzi che potrebbero stare in una casella. L'immagine mostra prima la figura, poi ogni candidato disegnato
@@ -743,7 +775,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
                          f"{q + 1}: {o.stanza(q)}; {o.descrivi(c, q, g)}; scambiandoli {t[q]:+.0f} punti; lato_su {g + 1}")
         return ["\n".join(righe), Immagine(viste.candidati(p, o.posa, o.dal_tavolo, c, disegni))]
 
-    @mcp.strumento("trova", {"pezzi": PEZZI | {"maxItems": 40}, "caselle": CASELLE | {"maxItems": 40}},
+    @mcp.strumento("trova", proprieta={"pezzi": PEZZI | {"maxItems": 40}, "caselle": CASELLE | {"maxItems": 40}},
                    racconto=lambda a: (f"Cerca {_i_pezzi(a['pezzi'])}" if a.get("pezzi") else
                                        f"Cerca il pezzo di {_a_voce(a['caselle'][0])}" if a.get("caselle") else ""))
     def trova(p, pezzi=None, caselle=None):
@@ -777,7 +809,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         return "\n".join(righe)
 
     # --- decidere
-    @mcp.strumento("metti", {"mosse": _mosse(lato_su=GIRO)}, ["mosse"], solo_lettura=False,
+    @mcp.strumento("metti", proprieta={"mosse": _mosse(lato_su=GIRO)}, obbligatori=["mosse"], solo_lettura=False,
                    racconto=lambda a: (f"Sposta il pezzo {a['mosse'][0]['pezzo']} in {_a_voce(a['mosse'][0]['casella'])}"
                                        if len(a["mosse"]) == 1 else f"Sposta {len(a['mosse'])} pezzi"))
     def metti(p, mosse):
@@ -803,7 +835,7 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             annota(p, f"Spostato il pezzo {n + 1} in {_a_voce(o.nome(c))}", pezzi=[n + 1])
         return f"Segnato: {'; '.join(fatte)}. Quando hai finito con tutte le decisioni chiama ricalcola."
 
-    @mcp.strumento("vieta", {"mosse": _mosse()}, ["mosse"], solo_lettura=False,
+    @mcp.strumento("vieta", proprieta={"mosse": _mosse()}, obbligatori=["mosse"], solo_lettura=False,
                    racconto=lambda a: (f"Esclude il pezzo {a['mosse'][0]['pezzo']} da {_a_voce(a['mosse'][0]['casella'])}"
                                        if len(a["mosse"]) == 1 else f"Esclude {len(a['mosse'])} pezzi dal loro posto"))
     def vieta(p, mosse):
@@ -819,7 +851,8 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         detto = "; ".join(f"{n + 1} non sta in {o.nome(c)}" for c, n in coppie)
         return f"Segnato: {detto}. Quando hai finito chiama ricalcola."
 
-    @mcp.strumento("conferma", {"caselle": CASELLE | {"maxItems": 150}}, ["caselle"], solo_lettura=False,
+    @mcp.strumento("conferma", proprieta={"caselle": CASELLE | {"maxItems": 150}}, obbligatori=["caselle"],
+                   solo_lettura=False,
                    racconto=lambda a: (f"Conferma {len(a['caselle'])} caselle" if len(a["caselle"]) > 1
                                        else f"Conferma {_a_voce(a['caselle'][0])}"))
     def conferma(p, caselle):
@@ -860,9 +893,9 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
         return " ".join(testo)
 
     # --- quello che succede sul tavolo
-    @mcp.strumento("montaggio", {
+    @mcp.strumento("montaggio", proprieta={
         "azione": {"type": "string", "enum": ["messo", "tolto", "non_entra", "salta"]},
-        "pezzi": PEZZI | {"maxItems": 60}, "caselle": CASELLE | {"maxItems": 60}}, ["azione"], solo_lettura=False,
+        "pezzi": PEZZI | {"maxItems": 60}, "caselle": CASELLE | {"maxItems": 60}}, obbligatori=["azione"], solo_lettura=False,
         racconto=lambda a: {"messo": "Segna i pezzi messi", "tolto": "Segna i pezzi tolti",
                             "non_entra": "Cerca il pezzo giusto", "salta": "Rimanda alla fine"}[a["azione"]])
     def montaggio(p, azione, pezzi=None, caselle=None):
@@ -915,10 +948,10 @@ def crea(archivio: Archivio, motore: Motore, aiutante: Aiutante | None = None) -
             annota(p, pezzi=[n] if n else [])
         return " ".join(testo) + anche
 
-    @mcp.strumento("segnala", {
+    @mcp.strumento("segnala", proprieta={
         "pezzi": PEZZI | {"maxItems": 60},
         "testo": {"type": "string", "description": "Una frase corta per l'utente, in italiano semplice."}},
-        ["pezzi", "testo"], solo_lettura=False, racconto=lambda a: f"Indica {_i_pezzi(a['pezzi'])}")
+        obbligatori=["pezzi", "testo"], solo_lettura=False, racconto=lambda a: f"Indica {_i_pezzi(a['pezzi'])}")
     def segnala(p, pezzi, testo):
         """Accende alcuni pezzi sullo schermo dell'utente, così li trova subito sul tavolo e nel puzzle. I pezzi che
         nomini nella risposta finale si accendono già da soli: usa segnala quando sono tanti, o se stai lavorando fuori

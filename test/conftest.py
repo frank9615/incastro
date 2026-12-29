@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 from . import finto as fi
-from .attrezzi import InCasa, Pronto, prepara
+from .attrezzi import ClaudeFinto, InCasa, Pronto, prepara
+from .recita import Passi, recita
 
 _casa = tempfile.mkdtemp(prefix="incastro-test-")
 
@@ -53,11 +54,33 @@ def senza_rete():
         yield
 
 
+@pytest.fixture(autouse=True)
+def senza_claude(monkeypatch):
+    """Il Claude Code vero non parte mai: costerebbe, e non risponde due volte uguale."""
+    from incastro import claude
+    monkeypatch.setattr(claude, "_posti", lambda: iter(()))
+
+
+@pytest.fixture
+def claude_finto(tmp_path, monkeypatch, senza_claude) -> ClaudeFinto:
+    """Al suo posto un programma che recita un copione."""
+    from incastro import claude
+    finto = ClaudeFinto(tmp_path / "claude finto")
+    monkeypatch.setattr(claude, "_posti", lambda: iter([finto.programma]))
+    return finto
+
+
 @pytest.fixture
 def in_casa(monkeypatch):
     """I conti che di solito vanno in altri processi si fanno qui: per pochi pezzi farli partire costa di più."""
     from incastro import lavoro
     monkeypatch.setattr(lavoro, "_apri", InCasa)
+
+
+@pytest.fixture
+def passi(monkeypatch, in_casa) -> Passi:
+    """I conti pesanti recitati: niente foto da aprire."""
+    return recita(monkeypatch)
 
 
 @pytest.fixture(scope="session")

@@ -34,17 +34,12 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
-from . import disegni, esempio, guida, lavoro, rete, riconosci, stampa, tavolo
+from . import disegni, esempio, guida, lavoro, rete, riconosci, stampa, strumenti, tavolo
+from .aiutante import Aiutante
 from .difese import Difese, da_qui
 from .eventi import Eventi
 from .motore import CALMA, FOTO, RACCOLTA, SOLUZIONE, Annullato, Motore, NonPronto, spiega
 from .progetto import Archivio, FotoIllegibile, Puzzle, butta, casa, leggi_dati, scrivi_json
-
-try:
-    from . import strumenti
-    from .aiutante import Aiutante
-except ImportError:
-    strumenti = Aiutante = None
 
 log = logging.getLogger("incastro.server")
 
@@ -70,8 +65,8 @@ DA_RIVEDERE, PER_SEMPRE = "no-cache", "private, max-age=31536000, immutable"
 _FIGURA = ("larghezza", "altezza", "angoli", "da", "dichiarati", "titolo", "marca", "righe", "colonne")
 _FOTO = ("id", "nome", "larghezza", "altezza", "stato", "pezzi", "tagliati", "lato", "nitidezza", "avviso")
 _RACCOLTA = ("stato", "pezzi", "bordo", "gruppi", "avvisi", "larghezza", "altezza", "casella", "versione", "errore")
-_SOLUZIONE = ("stato", "righe", "colonne", "messi", "sicuri", "probabili", "dubbi", "vuote", "avanzati", "angoli", "versione",
-              "errore")
+_SOLUZIONE = ("stato", "righe", "colonne", "messi", "sicuri", "probabili", "dubbi", "vuote", "avanzati", "angoli",
+              "figura_riconosciuta", "versione", "errore")
 _MESSAGGIO = ("id", "da", "testo", "quando", "azioni", "pezzi")
 
 
@@ -96,13 +91,13 @@ class Servizio:
         self._impostazioni = self._leggi_impostazioni()
         self.chiave: str = self._impostazioni["chiave"]
         self.chiave_mcp: str = self._impostazioni["chiave_mcp"]
-        self.aiutante = (aiutante or Aiutante or _SenzaClaude)(self.archivio, self.motore, self.eventi.manda)
+        self.aiutante = (aiutante or Aiutante)(self.archivio, self.motore, self.eventi.manda)
         self.aiutante.chiave = self.chiave_mcp
         self.aiutante.da_solo = self._impostazioni["claude_da_solo"]
         self.motore.finito = self.aiutante.lavoro_finito
-        self.mcp = strumenti.crea(self.archivio, self.motore, self.aiutante) if strumenti else None
+        self.mcp = strumenti.crea(self.archivio, self.motore, self.aiutante)
         self.telefono: rete.Telefono | None = None      # lo mette `crea`, che conosce l'app
-        self.finestra: Callable[[], None] | None = None     # porta avanti la finestra; None se non c'è
+        self.finestra: Callable[[], bool] | None = None     # porta avanti la finestra, falso se è appena stata chiusa
         self.porta = rete.PORTA
         self._poche = anyio.CapacityLimiter(2)          # aprire una foto costa centinaia di MB: due alla volta
         self._una = anyio.CapacityLimiter(1)
@@ -351,8 +346,8 @@ class Servizio:
         """La chiama la seconda copia di Incastro, che poi si chiude."""
         if not da_qui(r.scope):
             raise Errore(403, "Si può solo dal computer.")
-        if self.finestra:
-            await run_in_threadpool(self.finestra)
+        if self.finestra and not await run_in_threadpool(self.finestra):
+            raise Errore(409, "Incastro si sta chiudendo.")
         return _json(r, {"finestra": self.finestra is not None})
 
     # --- rotte: puzzle ----------------------------------------------------------------------------------------
@@ -622,8 +617,6 @@ class Servizio:
         ident = r.path_params.get("id")
         if ident:
             self._p(r)
-        if self.mcp is None:
-            raise Errore(503, "Gli strumenti di Claude non ci sono in questa versione.")
         return await self.mcp.gestisci(r, puzzle=ident)
 
     def rotte(self) -> list[Route]:
@@ -836,31 +829,3 @@ async def _niente(r: Request, e: HTTPException) -> Response:
     risposta = _json(r, {"errore": frase}, e.status_code)
     risposta.headers.update(e.headers or {})
     return risposta
-
-
-class _SenzaClaude:
-    """Al posto di `Aiutante` finché non c'è."""
-
-    indirizzo_mcp, chiave, da_solo = "", "", True
-
-    def __init__(self, archivio, motore, evento):
-        pass
-
-    def stato(self) -> dict:
-        return {"trovato": False, "versione": None, "accesso": False, "abbonamento": None, "comando": None,
-                "errore": "Claude non è collegato in questa versione."}
-
-    def chiedi(self, puzzle, compito, testo="") -> None:
-        raise NonPronto("Claude non è collegato in questa versione.")
-
-    def ferma(self, puzzle) -> None:
-        pass
-
-    def figura_cambiata(self, puzzle) -> None:
-        pass
-
-    def lavoro_finito(self, puzzle, tipo) -> None:
-        pass
-
-    def chiudi(self) -> None:
-        pass

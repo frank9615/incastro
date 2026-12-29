@@ -22,8 +22,10 @@ _QUI = ("127.0.0.1", "localhost")
 _INNOCUI = ("GET", "HEAD", "OPTIONS")
 
 INTESTAZIONI = {
-    # niente da fuori: né programmi, né immagini, né caratteri. Gli stili scritti negli elementi servono alla pagina
-    "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; "
+    # niente da fuori: né programmi, né immagini, né caratteri. Gli stili scritti negli elementi servono alla pagina;
+    # `blob:` sono le foto appena scattate, che si guardano prima ancora che arrivino al server
+    "Content-Security-Policy": "default-src 'self'; connect-src 'self' blob:; img-src 'self' blob: data:; "
+                               "style-src 'self' 'unsafe-inline'; "
                                "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",

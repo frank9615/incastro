@@ -223,6 +223,13 @@ export function apriEventi() {
   };
 }
 
+/** Chiude il flusso; `apriEventi` lo riapre. Il telefono lo fa quando la pagina va in secondo piano: una linea
+ *  rimasta aperta mentre dorme sembra viva e non porta più niente. */
+export function chiudiEventi() {
+  _flusso?.close();
+  _flusso = null;
+}
+
 // --- avvisi e dialoghi ---------------------------------------------------------------------------
 
 let _pila = null;

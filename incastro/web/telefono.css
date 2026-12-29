@@ -1,0 +1,1292 @@
+/* Il telefono: la pagina /t, da tenere in una mano sola.
+
+   Tre fasce sempre uguali. Sopra il cartone dei pezzi, con scritto quello che conta adesso. In mezzo le foto, al
+   buio, col segno giallo. Sotto i tasti, dove arriva il pollice. */
+
+html {
+  height: 100%;
+}
+
+body.tel {
+  --sx: max(16px, env(safe-area-inset-left));
+  --dx: max(16px, env(safe-area-inset-right));
+  --notte: rgb(28 36 41 / 0.94);
+
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  font-size: 16px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.tel #app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+}
+
+.tel .t-schermo {
+  grid-row: 2;
+  display: grid;
+  grid-template: "testa" auto "alto" auto "scena" minmax(0, 1fr) "azioni" auto / minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* i tasti del computer, a misura di dito; dopo un tocco non restano accesi */
+.tel .bottone {
+  min-height: 48px;
+}
+
+.tel .bottone.tondo {
+  width: 48px;
+}
+
+.tel .bottone.grande {
+  min-height: 60px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.tel .stato {
+  font-size: 14px;
+}
+
+@media (hover: none) {
+  .tel .bottone:not(:disabled):hover {
+    border-color: var(--cartone-scuro);
+  }
+
+  .tel .bottone.forte:not(:disabled):hover {
+    background: var(--penna);
+    border-color: var(--penna);
+  }
+
+  .tel .bottone.forte:disabled:hover {
+    background: transparent;
+    border-color: var(--filo);
+  }
+
+  .tel .bottone.quieto:hover {
+    background: transparent;
+    border-color: transparent;
+  }
+}
+
+.tel .bottone:not(:disabled):active {
+  background: var(--penna-velo);
+  transform: scale(0.985);
+}
+
+.tel .bottone.forte:not(:disabled):active {
+  background: var(--penna-scura);
+}
+
+/* Collegamento caduto ------------------------------------------------------------------------- */
+
+.t-rete {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: calc(8px + env(safe-area-inset-top)) var(--dx) 8px var(--sx);
+  background: var(--inchiostro);
+  color: #fff;
+  font-size: 15px;
+}
+
+.t-rete .icona {
+  animation: t-cerca 1.6s ease-in-out infinite;
+}
+
+.t-rete:not([hidden]) + .t-schermo .t-testa {
+  padding-top: 4px;
+}
+
+@keyframes t-cerca {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* Testata ------------------------------------------------------------------------------------- */
+
+.t-testa {
+  grid-area: testa;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: calc(4px + env(safe-area-inset-top)) calc(var(--dx) - 10px) 0 var(--sx);
+}
+
+.t-testa .bottone {
+  flex: none;
+  padding-inline: 10px;
+}
+
+.t-testa .icona {
+  width: 24px;
+  height: 24px;
+}
+
+.t-testa .al-lavoro .icona.claude,
+.t-vivo .icona.claude {
+  animation: t-respira 1.6s ease-in-out infinite;
+}
+
+@keyframes t-respira {
+  50% {
+    transform: rotate(45deg) scale(0.82);
+  }
+}
+
+.t-nome {
+  flex: 1;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  min-height: 48px;
+  align-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  line-height: 1.2;
+}
+
+.t-nome > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.008em;
+}
+
+.t-nome .t-titolo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t-nome .icona {
+  width: 15px;
+  height: 15px;
+  color: var(--grafite);
+}
+
+.t-sotto {
+  color: var(--grafite);
+  font-size: 14px;
+}
+
+.t-sotto:empty {
+  display: none;
+}
+
+.t-insegna {
+  margin-left: 10px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* La scena scura ------------------------------------------------------------------------------ */
+
+.t-scena {
+  grid-area: scena;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--tavolo);
+  color: var(--su-tavolo);
+}
+
+.t-mappa {
+  position: absolute;
+  inset: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.t-mappa.via {
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 180ms ease-out, visibility 0s 180ms;
+}
+
+/* Tasti in basso ------------------------------------------------------------------------------ */
+
+.t-azioni {
+  grid-area: azioni;
+  display: grid;
+  gap: 8px;
+  padding: 10px var(--dx) max(12px, env(safe-area-inset-bottom)) var(--sx);
+}
+
+.t-azioni .fila {
+  flex-wrap: nowrap;
+}
+
+.t-azioni .fila .bottone {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 4px;
+}
+
+.t-azioni > p {
+  text-align: center;
+  font-size: 15px;
+}
+
+/* due tasti incastrati, come le fasi sul computer */
+.t-incastro {
+  --nodo: 13px;
+  --entra: 10px;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+  gap: 3px;
+}
+
+.tel .t-incastro .bottone {
+  --tinta: var(--foglio);
+
+  position: relative;
+  isolation: isolate;
+  min-height: 92px;
+  border: 0;
+  background: none;
+  line-height: 1.2;
+}
+
+.tel .t-incastro .bottone::before,
+.t-incastro .bottone:first-child::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  background: var(--tinta);
+  transition: background var(--svelto);
+}
+
+.t-incastro .bottone::before {
+  inset: 0;
+}
+
+.t-incastro .bottone:first-child {
+  gap: 12px;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.tel .t-incastro .bottone.forte {
+  --tinta: var(--penna);
+}
+
+.tel .t-incastro .bottone:not(:disabled):active {
+  --tinta: var(--penna-velo);
+
+  background: none;
+  transform: none;
+}
+
+.tel .t-incastro .bottone.forte:not(:disabled):active {
+  --tinta: var(--penna-scura);
+}
+
+.t-incastro .bottone.lungo:first-child {
+  font-size: 21px;
+}
+
+.t-incastro .bottone:first-child .icona {
+  width: 34px;
+  height: 34px;
+}
+
+.t-incastro .bottone:first-child::before {
+  border-radius: 18px 5px 5px 18px;
+}
+
+.t-incastro .bottone:first-child::after {
+  z-index: 1;
+  top: calc(50% - var(--nodo));
+  right: calc(-1 * (var(--entra) + var(--nodo)));
+  width: calc(2 * var(--nodo));
+  height: calc(2 * var(--nodo));
+  border-radius: 50%;
+}
+
+.t-incastro .bottone:last-child {
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 26px;
+  font-size: 15px;
+}
+
+.t-incastro .bottone:last-child .icona {
+  width: 26px;
+  height: 26px;
+  color: var(--penna);
+}
+
+.t-incastro .bottone:last-child::before {
+  border-radius: 5px 18px 18px 5px;
+  -webkit-mask: radial-gradient(circle calc(var(--nodo) + 3px) at calc(var(--entra) - 3px) 50%, transparent 97%, #000);
+  mask: radial-gradient(circle calc(var(--nodo) + 3px) at calc(var(--entra) - 3px) 50%, transparent 97%, #000);
+}
+
+/* Fotografare --------------------------------------------------------------------------------- */
+
+.t-conto {
+  grid-area: alto;
+  display: grid;
+  gap: 3px;
+  padding: 4px var(--dx) 14px var(--sx);
+}
+
+.t-conto h1 {
+  font-size: 34px;
+  letter-spacing: -0.02em;
+}
+
+.t-conto p {
+  color: var(--grafite);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.t-conto p.male {
+  color: var(--male);
+}
+
+.t-conto .avanzamento {
+  margin-top: 7px;
+}
+
+.t-consigli {
+  grid-area: scena;
+  display: grid;
+  align-content: safe center;
+  gap: 18px;
+  min-height: 0;
+  padding: 4px var(--dx) 12px var(--sx);
+  overflow: auto;
+}
+
+.t-consigli li {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.t-figurina {
+  align-self: start;
+  height: 80px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--tavolo);
+}
+
+.t-mirino {
+  display: grid;
+  place-items: center;
+}
+
+.t-mirino svg {
+  position: absolute;
+  inset: 7%;
+  width: 86%;
+  height: 86%;
+}
+
+.t-consigli b {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.t-consigli p {
+  margin-top: 3px;
+  color: var(--grafite);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.t-basso {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0;
+  display: grid;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.t-basso > * {
+  pointer-events: auto;
+}
+
+.t-angolo {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: var(--dx);
+}
+
+.t-angolo .bottone {
+  background: var(--notte);
+}
+
+.t-responso {
+  display: grid;
+  gap: 10px;
+  margin: 0 var(--dx) 0 var(--sx);
+  padding: 12px 14px;
+  border-radius: var(--largo);
+  background: var(--carta);
+  color: var(--inchiostro);
+  line-height: 1.35;
+  animation: sale 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.t-responso.breve {
+  justify-self: start;
+  padding: 7px 13px;
+  background: var(--notte);
+  color: var(--su-tavolo);
+}
+
+.t-responso b {
+  font-weight: 600;
+}
+
+.t-responso.forse {
+  background: var(--forse-velo);
+  color: #5c3700;
+}
+
+.t-responso.male {
+  background: var(--male-velo);
+  color: #7c2016;
+}
+
+.t-responso .fila {
+  flex-wrap: nowrap;
+}
+
+.scuro .t-responso .bottone {
+  flex: 1;
+  background: rgb(255 255 255 / 0.75);
+  color: var(--inchiostro);
+}
+
+.scuro .t-responso .bottone.forte {
+  background: var(--penna);
+  color: #fff;
+}
+
+.t-pellicola {
+  display: flex;
+  gap: 9px;
+  padding: 4px var(--dx) 12px var(--sx);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.t-pellicola::-webkit-scrollbar {
+  display: none;
+}
+
+.t-provino {
+  position: relative;
+  flex: none;
+  width: 80px;
+  height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  background: var(--tavolo-alto);
+  color: #fff;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.35);
+}
+
+.t-provino[aria-pressed="true"] {
+  box-shadow: 0 0 0 3px var(--su-tavolo), 0 2px 10px rgb(0 0 0 / 0.35);
+}
+
+.t-provino img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.t-provino > span {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 6px 3px;
+  background: linear-gradient(transparent, rgb(10 14 17 / 0.82));
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.t-provino .avanzamento {
+  position: absolute;
+  inset: auto 6px 6px;
+}
+
+.t-provino.forse .icona {
+  color: #ffd27a;
+}
+
+.t-provino.male .icona {
+  color: #ff9d90;
+}
+
+.t-provino.cerca::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.5) 50%, transparent 70%) 0 0 / 260% 100%;
+  animation: t-passa 1.5s linear infinite;
+}
+
+@keyframes t-passa {
+  from {
+    background-position: 130% 0;
+  }
+
+  to {
+    background-position: -130% 0;
+  }
+}
+
+/* Risolvere ----------------------------------------------------------------------------------- */
+
+.t-mosaico {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Montare ------------------------------------------------------------------------------------- */
+
+.t-pezzo {
+  grid-area: alto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 0 var(--dx) 8px var(--sx);
+}
+
+.t-numero .numero {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  font-size: min(calc(72vw / var(--cifre, 3)), 100px);
+  letter-spacing: -0.045em;
+  line-height: 0.78;
+  text-align: left;
+}
+
+.t-numero h1 {
+  font-size: 40px;
+}
+
+.t-verso {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 22px;
+  margin-top: 11px;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.t-verso .icona {
+  color: var(--penna);
+}
+
+.t-ritratto {
+  width: 132px;
+  height: 116px;
+  filter: drop-shadow(0 1px 1px rgb(24 36 43 / 0.5)) drop-shadow(0 5px 7px rgb(24 36 43 / 0.28));
+}
+
+.t-viste {
+  --nodo: 11px;
+  --entra: 8px;
+
+  position: absolute;
+  z-index: 2;
+  right: var(--dx);
+  bottom: 10px;
+  left: var(--sx);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  filter: drop-shadow(0 4px 14px rgb(0 0 0 / 0.4));
+}
+
+.t-viste button {
+  --tinta: var(--tavolo-alto);
+
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 68px;
+  padding: 7px 4px 7px 9px;
+  border: 0;
+  background: none;
+  color: var(--su-tavolo);
+  font-size: 14px;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.t-viste button > span {
+  display: grid;
+  gap: 2px;
+}
+
+.t-viste b {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.t-viste button[aria-pressed="true"] {
+  --tinta: var(--su-tavolo);
+
+  color: var(--inchiostro);
+}
+
+.t-viste button::before,
+.t-viste button:first-child::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  background: var(--tinta);
+  transition: background var(--svelto);
+}
+
+.t-viste button::before {
+  inset: 0;
+}
+
+.t-viste button:first-child::before {
+  border-radius: 14px 4px 4px 14px;
+}
+
+.t-viste button:first-child::after {
+  z-index: 1;
+  top: calc(50% - var(--nodo));
+  right: calc(-1 * (var(--entra) + var(--nodo)));
+  width: calc(2 * var(--nodo));
+  height: calc(2 * var(--nodo));
+  border-radius: 50%;
+}
+
+.t-viste button:last-child {
+  padding-left: 25px;
+}
+
+.t-viste button:last-child::before {
+  border-radius: 4px 14px 14px 4px;
+  -webkit-mask: radial-gradient(circle calc(var(--nodo) + 3px) at calc(var(--entra) - 3px) 50%, transparent 97%, #000);
+  mask: radial-gradient(circle calc(var(--nodo) + 3px) at calc(var(--entra) - 3px) 50%, transparent 97%, #000);
+}
+
+.t-viste canvas {
+  flex: none;
+  width: auto;
+  height: 50px;
+  max-width: min(64px, 15.5vw);
+  border-radius: 4px;
+}
+
+.t-detto {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: var(--dx);
+  left: var(--sx);
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: var(--notte);
+  font-size: 15px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.t-detto.forse {
+  background: var(--forse-velo);
+  color: #5c3700;
+}
+
+.t-penso {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  background: rgb(24 31 35 / 0.82);
+  text-align: center;
+}
+
+.t-penso h2 {
+  font-size: 24px;
+}
+
+.t-penso .avanzamento {
+  width: min(260px, 64vw);
+  margin-top: 6px;
+}
+
+/* finché non si sa a che punto è, la barra va e viene */
+.t-penso .avanzamento.vaga > i {
+  transform: scaleX(0.3);
+  animation: t-vaga 1.3s ease-in-out infinite alternate;
+}
+
+@keyframes t-vaga {
+  to {
+    transform: translateX(70%) scaleX(0.3);
+  }
+}
+
+.t-cartellini .numero {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 14px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  pointer-events: none;
+}
+
+.t-cartellini .attivo {
+  z-index: 2;
+  background: var(--segno);
+  color: var(--su-segno);
+}
+
+.t-cartellini .ignoto {
+  background: var(--tavolo-alto);
+  color: var(--su-tavolo);
+}
+
+.t-cartellini .fatto {
+  opacity: 0.45;
+}
+
+.t-monta .fila .t-annulla {
+  flex: 0 0 54px;
+}
+
+.t-monta .t-annulla .icona {
+  width: 24px;
+  height: 24px;
+}
+
+.t-monta .fila .t-che {
+  flex: 0 0 116px;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 64px;
+  padding: 6px;
+  font-size: 15px;
+}
+
+.t-monta .t-che .icona {
+  width: 25px;
+  height: 25px;
+  color: var(--penna);
+}
+
+.t-monta .t-messo {
+  min-height: 64px;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+/* tutto a posto: resta la figura, e i tasti che servivano a montare se ne vanno */
+.t-monta.finito .t-pezzo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.t-monta.finito .t-ritratto,
+.t-monta .fila:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.t-monta.finito .t-verso {
+  flex-wrap: wrap;
+}
+
+/* Fogli dal basso ----------------------------------------------------------------------------- */
+
+.tel dialog.dialogo {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: 520px;
+  max-height: calc(100dvh - 24px);
+  margin: 0 auto;
+  border-radius: 20px 20px 0 0;
+}
+
+.tel dialog.dialogo > div {
+  gap: 16px;
+  padding: 22px var(--dx) max(18px, env(safe-area-inset-bottom)) var(--sx);
+}
+
+.tel .dialogo .fila:last-child {
+  flex-wrap: nowrap;
+}
+
+.tel .dialogo .fila:last-child .bottone {
+  flex: 1;
+  min-height: 54px;
+}
+
+.tel dialog.dialogo[open] {
+  animation: t-sale 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes t-sale {
+  from {
+    transform: translateY(60%);
+    opacity: 0;
+  }
+}
+
+.t-menu {
+  display: grid;
+}
+
+.t-voce {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 58px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--filo);
+  background: none;
+  font-size: 18px;
+  text-align: left;
+}
+
+.t-voce > span {
+  flex: 1;
+}
+
+.t-voce .icona {
+  width: 26px;
+  height: 26px;
+  color: var(--penna);
+}
+
+.t-ordine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--filo);
+}
+
+.t-ordine .bottone {
+  min-height: 44px;
+}
+
+.t-cerca {
+  display: grid;
+  gap: 12px;
+}
+
+.t-foglietto {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 116px;
+}
+
+.t-scritto .numero {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  font-size: 76px;
+  letter-spacing: -0.04em;
+  line-height: 0.85;
+}
+
+.t-dice {
+  min-height: 22px;
+  margin-top: 8px;
+  font-weight: 500;
+}
+
+.t-tastiera {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.tel .t-tastiera .bottone {
+  width: auto;
+  min-height: 58px;
+  font-size: 25px;
+  font-weight: 600;
+}
+
+/* Chiedere a Claude --------------------------------------------------------------------------- */
+
+.t-chat {
+  position: fixed;
+  inset: var(--sopra, 0) 0 auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: none;
+  height: var(--alto, 100dvh);
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--carta);
+  color: inherit;
+}
+
+.t-chat[open] {
+  display: grid;
+  animation: t-sale 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.t-chat .t-testa {
+  grid-area: auto;
+  gap: 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--filo);
+}
+
+.t-chat .t-testa h2 {
+  flex: 1;
+}
+
+.t-corpo {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.t-chat .t-corpo {
+  padding: 18px var(--dx) 18px var(--sx);
+}
+
+.t-messaggi {
+  display: grid;
+  gap: 18px;
+}
+
+.t-messaggio {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.t-messaggio > .icona {
+  width: 24px;
+  height: 24px;
+}
+
+.t-messaggio > div {
+  display: grid;
+  gap: 9px;
+}
+
+.t-messaggio.tu,
+.t-messaggio.app {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.t-messaggio.tu > div {
+  justify-self: end;
+  max-width: 84%;
+  padding: 9px 14px;
+  border-radius: 14px 14px 4px;
+  background: var(--penna-velo);
+}
+
+.t-messaggio.app {
+  color: var(--grafite);
+}
+
+.t-messaggio ul {
+  display: grid;
+  gap: 5px;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.t-pezzi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.t-pezzi .numero {
+  min-width: 56px;
+  min-height: 44px;
+  border-radius: 9px;
+  font-size: 18px;
+}
+
+.t-vivo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  color: var(--grafite);
+}
+
+.t-vivo > span {
+  flex: 1;
+}
+
+.t-vivo .bottone {
+  margin-right: -14px;
+}
+
+.t-vivo > .icona {
+  width: 24px;
+  height: 24px;
+}
+
+.t-chat footer {
+  display: grid;
+  gap: 10px;
+  padding: 10px var(--dx) max(12px, env(safe-area-inset-bottom)) var(--sx);
+  border-top: 1px solid var(--filo);
+}
+
+.t-pronte {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.t-pronte .bottone {
+  flex: none;
+}
+
+.t-scrivi {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.t-scrivi textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+  padding: 12px 14px;
+  resize: none;
+  border: 1px solid var(--cartone-scuro);
+  border-radius: 14px;
+  background: var(--foglio);
+  font-size: 17px;
+  line-height: 1.4;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.t-scrivi textarea:focus {
+  outline: 3px solid var(--penna-velo);
+  outline-offset: 0;
+  border-color: var(--penna);
+}
+
+.t-scrivi .bottone {
+  flex: none;
+  width: 50px;
+  min-height: 50px;
+}
+
+/* Tutti i puzzle ------------------------------------------------------------------------------ */
+
+.t-elenco .t-corpo {
+  grid-row: alto / scena;
+  padding: 10px var(--dx) 16px var(--sx);
+}
+
+.t-schede {
+  display: grid;
+  gap: 12px;
+}
+
+.t-scheda {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 14px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--carta);
+  color: inherit;
+  text-decoration: none;
+}
+
+.t-copertina {
+  display: grid;
+  place-items: center;
+  height: 92px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--tavolo);
+  color: var(--su-tavolo-piano);
+}
+
+.t-copertina img {
+  width: 100%;
+  height: 92px;
+  object-fit: cover;
+}
+
+.t-copertina .icona {
+  width: 40px;
+  height: 40px;
+}
+
+.t-dati {
+  display: grid;
+  align-content: center;
+  gap: 5px;
+  color: var(--grafite);
+}
+
+.t-dati b {
+  color: var(--inchiostro);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.t-dati .avanzamento {
+  margin-top: 4px;
+}
+
+.t-niente {
+  display: grid;
+  gap: 10px;
+  padding: 16vh 0 0;
+}
+
+.t-niente h1 {
+  font-size: 34px;
+}
+
+/* Una cosa sola da dire ----------------------------------------------------------------------- */
+
+.t-vuoto {
+  grid-area: 1 / 1 / -1 / -1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 24px max(28px, env(safe-area-inset-right)) 8vh max(28px, env(safe-area-inset-left));
+  text-align: center;
+}
+
+.t-vuoto > .icona {
+  width: 60px;
+  height: 60px;
+  color: var(--penna);
+}
+
+.t-vuoto .bottone {
+  margin-top: 10px;
+}
+
+/* gli avvisi stanno in alto: in basso ci sono i tasti */
+.tel .avvisi {
+  top: calc(8px + env(safe-area-inset-top));
+  bottom: auto;
+  width: calc(100vw - 24px);
+  max-width: 520px;
+}
+
+.tel .avviso {
+  font-size: 16px;
+}
+
+/* Telefono sdraiato: a sinistra il pezzo e i tasti, a destra le foto ----------------------------- */
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .tel .t-schermo {
+    grid-template: "testa scena" auto "alto scena" minmax(0, 1fr) "azioni scena" auto / minmax(300px, 42%) minmax(0, 1fr);
+  }
+
+  .t-testa,
+  .t-pezzo,
+  .t-conto,
+  .t-azioni {
+    padding-right: 14px;
+  }
+
+  .t-pezzo {
+    align-content: center;
+  }
+
+  .t-numero .numero {
+    font-size: min(calc(26vw / var(--cifre, 3)), 84px);
+  }
+
+  .t-ritratto {
+    width: min(16vw, 132px);
+    height: min(31vh, 120px);
+  }
+
+  .t-viste canvas {
+    max-width: 64px;
+  }
+
+  .t-viste,
+  .t-detto {
+    left: 12px;
+  }
+
+  .tel .t-incastro .bottone {
+    min-height: 72px;
+  }
+
+  .t-elenco .t-corpo {
+    grid-area: 2 / 1 / -1 / -1;
+  }
+}

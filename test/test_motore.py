@@ -1,135 +1,26 @@
 """Il lavoro in sottofondo: che cosa si fa prima, che cosa succede se arriva una foto a metà, che cosa resta su disco.
 
-I conti veri qui sono recitati: rispondono subito, e si possono tenere fermi a metà. Chi li fa sul serio è in `test_giro`.
+I conti veri qui sono recitati (`recita.py`). Chi li fa sul serio è in `test_giro`.
 """
 
 from __future__ import annotations
 
 import errno
 import json
-import threading
 import time
-from collections.abc import Callable
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from incastro import disegni, motore, raccolta, soluzione, tavolo
+from incastro import motore, raccolta
 from incastro.lavoro import Chiuso
 from incastro.motore import FOTO, RACCOLTA, SOLUZIONE, NonPronto
 from incastro.progetto import FotoIllegibile, leggi_dati
-from incastro.raccolta import Pezzo, Raccolta
 from incastro.soluzione import DUBBIO, PROBABILE, SICURO, VUOTA, Montato
 
 from .attrezzi import Pronto, aspetta, immagine
-
-A_FOTO, COLONNE = 10, 5         # quanti pezzi porta ogni foto, e su quante colonne va il puzzle
-
-
-class Passi:
-    """I conti pesanti, recitati."""
-
-    def __init__(self):
-        self.fatti: list[tuple[str, object]] = []
-        self.rotti: dict[str, Exception] = {}               # passo -> l'errore che deve dare
-        self._fermi: dict[str, tuple[threading.Event, threading.Event]] = {}
-        self.intanto: dict[str, Callable[[], None]] = {}    # passo -> che cosa succede sul tavolo proprio allora
-
-    def nomi(self) -> list[str]:
-        return [n for n, _ in self.fatti]
-
-    def di(self, nome: str) -> list:
-        return [cosa for n, cosa in self.fatti if n == nome]
-
-    def tieni(self, nome: str) -> threading.Event:
-        """Il passo si fermerà a metà; restituisce il segnale che lo fa ripartire."""
-        self._fermi[nome] = (threading.Event(), threading.Event())
-        return self._fermi[nome][1]
-
-    def aspetta(self, nome: str) -> None:
-        assert self._fermi[nome][0].wait(20), f"{nome} non è mai cominciato: {self.nomi()}"
-
-    def _passo(self, nome: str, cosa: object, dire: Callable[[], None]) -> None:
-        self.fatti.append((nome, cosa))
-        if nome in self.rotti:
-            raise self.rotti[nome]
-        if nome in self.intanto:
-            self.intanto.pop(nome)()
-        if nome in self._fermi:
-            arrivato, via = self._fermi[nome]
-            arrivato.set()
-            while not via.wait(0.005):
-                dire()          # come i conti veri: ogni tanto dicono a che punto sono, ed è lì che ci si ferma
-
-    # --- al posto dei moduli veri ---
-    def analizza(self, file: str):
-        self._passo("foto", file, lambda: None)
-        t = SimpleNamespace(bordo_foto=False, attaccato=False)
-        return SimpleNamespace(trovati=[t] * A_FOTO, lato=120.0, nitidezza=1.0)
-
-    def raccogli(self, foto, analisi, avanza) -> Raccolta:
-        self._passo("tavolo", [f.nome for f in foto], lambda: avanza("Unisco le foto", 0.5))
-        q = np.array([[-40, -40], [40, -40], [40, 40], [-40, 40]], float)
-        centri = [np.array([k % 8 * 150.0, k // 8 * 150.0]) for k in range(A_FOTO * len(foto))]
-        return Raccolta(foto, SimpleNamespace(gruppi=1), [Pezzo(c, q + c, 0, [(0, 0)]) for c in centri], 100.0, [])
-
-    def indizi(self, r, avanza):
-        self._passo("indizi", len(r.pezzi), lambda: avanza("Misuro le forme", 0.5))
-        return SimpleNamespace(forme=[SimpleNamespace(n_dritti=int(k % 4 == 0)) for k in range(len(r.pezzi))], T=None, M=None)
-
-    def griglie(self, ind, angoli, dichiarati):
-        self._passo("griglia", dichiarati, lambda: None)
-        return [(COLONNE, len(ind.forme) // COLONNE, 0.0)]
-
-    def risolvi(self, ind, img, angoli, righe, colonne, fissi, vietati, avanza):
-        self._passo("soluzione", (righe, colonne, fissi, vietati), lambda: avanza("Metto i primi pezzi", 0.5))
-        n = righe * colonne
-        return montato(righe, colonne, np.arange(n), fissi, vietati), np.zeros((n, n, 4), np.float32)
-
-    def rifai(self, ind, U, m, fissi, vietati, avanza):
-        self._passo("ricalcolo", (U, fissi, vietati), lambda: avanza("Ricalcolo", 0.5))
-        return montato(m.righe, m.colonne, m.pezzo, fissi, vietati)
-
-    def disegna(self, r, ind, m, img, cartella):
-        self._passo("disegno", m.pezzo.tolist(), lambda: None)
-        return {"caselle": [{"n": int(p) + 1} for p in m.pezzo]}
-
-
-def montato(righe: int, colonne: int, pezzo: np.ndarray, fissi: dict, vietati: set) -> Montato:
-    """Una soluzione che rispetta quello che si sa dal tavolo, scambiando di posto i pezzi."""
-    pezzo, n = pezzo.copy(), righe * colonne
-    for c, (p, _) in fissi.items():
-        k = int(np.nonzero(pezzo == p)[0][0])
-        pezzo[[c, k]] = pezzo[[k, c]]
-    for c in range(n):
-        if (c, int(pezzo[c])) in vietati:
-            k = next(k for k in range(n) if k not in fissi and k != c and (c, int(pezzo[k])) not in vietati
-                     and (k, int(pezzo[c])) not in vietati)
-            pezzo[[c, k]] = pezzo[[k, c]]
-    z = np.zeros(n)
-    giro = np.zeros(n, int)
-    for c, (_, g) in fissi.items():
-        giro[c] = g
-    return Montato(righe, colonne, pezzo, giro, z, np.full(n, SICURO), z, z, np.zeros((4, 2)))
-
-
-@pytest.fixture
-def passi(monkeypatch) -> Passi:
-    p = Passi()
-    for dove, nome, finto in ((motore, "analizza_foto", p.analizza), (motore, "raccogli", p.raccogli),
-                              (soluzione, "prepara", p.indizi), (soluzione, "griglie", p.griglie),
-                              (motore.rf, "scegli_griglia", lambda *_: None), (soluzione, "risolvi", p.risolvi),
-                              (soluzione, "rifai", p.rifai), (disegni, "disegna_montato", p.disegna),
-                              (tavolo, "disegna", disegna_tavolo), (motore, "CALMA", 0.05)):
-        monkeypatch.setattr(dove, nome, finto)
-    return p
-
-
-def disegna_tavolo(r, cartella, avanza) -> tavolo.Tavolo:
-    cartella.mkdir()
-    (cartella / "di").write_text(str(len(r.pezzi)))
-    return tavolo.Tavolo(r)
+from .recita import A_FOTO
 
 
 @pytest.fixture
@@ -171,7 +62,7 @@ def test_dalle_foto_alla_soluzione(app, passi):
     r, s = d["raccolta"], d["soluzione"]
     assert (r["stato"], r["pezzi"], r["bordo"], r["gruppi"]) == ("pronta", 20, 5, 1)
     assert r["foto"] == [f["id"] for f in d["foto"]]
-    assert (s["righe"], s["colonne"], s["messi"], s["sicuri"], s["vuote"]) == (4, 5, 20, 20, 0)
+    assert (s["righe"], s["colonne"], s["messi"], s["sicuri"], s["probabili"], s["dubbi"], s["vuote"]) == (4, 5, 20, 18, 1, 1, 0)
     assert "da_finire" not in s
     aspetta(lambda: app.finiti == [FOTO, RACCOLTA, SOLUZIONE], 5)
     assert su_disco(app)["soluzione"] == s

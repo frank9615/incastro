@@ -15,8 +15,10 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import cv2
@@ -27,6 +29,7 @@ LATO = 18.7             # lato medio di una casella: 70 x 50 cm divisi in 36 x 2
 SPESSORE = 2.0
 PUNTI = 72              # punti di ogni lato
 ORLO = 38.0             # tavolo inquadrato attorno ai pezzi
+STRISCIA = 1024         # righe di tavolo preparate alla volta
 FITTO = 3               # quante volte si ingrandisce una sagoma prima di riempirla: bordi senza scalini
 CARTONE = (148, 158, 163)
 CARTA = (232, 235, 236)
@@ -61,7 +64,7 @@ def disegno(larghezza: int = 1800, altezza: int = 1350, seme: int = 0) -> np.nda
         img[dentro] = roccia[dentro]
     # il prato a strisce, poi i fiori
     prato = y > 0.72 + 0.03 * np.sin(6 * x)
-    righe = 0.5 + 0.5 * np.sin(2 * np.pi * (x - 0.5) * 13 / (y - 0.45))
+    righe = 0.5 + 0.5 * np.sin(2 * np.pi * (x - 0.5) * 13 / np.maximum(y - 0.45, 0.1))
     verde = np.stack([48 + 20 * righe, 118 + 62 * righe, 74 + 58 * righe], -1) + rumore(w / 260, 13)[..., None]
     img[prato] = verde[prato]
     img = np.ascontiguousarray(np.clip(img, 0, 255).astype(np.uint8))
@@ -311,30 +314,52 @@ def _onde(h: int, w: int, celle: tuple[float, float], rng: np.random.Generator) 
     return cv2.resize(g, (w, h), interpolation=cv2.INTER_CUBIC)
 
 
-def _legno(h: int, w: int, q: float, rng: np.random.Generator) -> np.ndarray:
-    """Venature che seguono curve larghe e pori scuri corti. Restituisce scarti attorno a zero."""
-    y = np.arange(h, dtype=np.float32)[:, None] / q
-    v = y + 9 * _onde(h, w, (110 * q, 420 * q), rng) + 1.3 * _onde(h, w, (24 * q, 130 * q), rng)
-    fuori = np.empty((h, w), np.float32)
-    np.sin(v * 0.85 + 2.2 * np.sin(v * 0.21), out=fuori)
-    fuori *= 0.22
-    fuori += 0.34 * _onde(h, w, (34 * q, 300 * q), rng) + 0.12 * _onde(h, w, (1.1 * q, 60 * q), rng)
-    pori = cv2.GaussianBlur(rng.standard_normal((h, w), dtype=np.float32), (0, 0), sigmaX=2.4 * q, sigmaY=max(0.5, 0.13 * q))
-    pori /= max(float(pori.std()), 1e-6)
-    fuori -= 0.8 * np.clip(pori + 0.35 * np.sin(v * 0.85) - 1.25, 0, 1.6)
-    return fuori
+def _ingrandisci(piccola: np.ndarray, p: int, da: int, h: int, w: int) -> np.ndarray:
+    """Una striscia a grandezza piena, dalla riga `da`, di una mappa calcolata un punto ogni `p`."""
+    A = np.array([[1 / p, 0, 0], [0, 1 / p, da / p]])
+    return cv2.warpAffine(piccola, A, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
 
 
-def _panno(h: int, w: int, q: float, rng: np.random.Generator) -> np.ndarray:
-    pelo = cv2.GaussianBlur(rng.standard_normal((h, w), dtype=np.float32), (0, 0), max(0.5, 0.16 * q))
-    return 0.42 * pelo / max(float(pelo.std()), 1e-6) + 0.5 * _onde(h, w, (55 * q, 80 * q), rng)
+# Le superfici danno scarti attorno a zero, a strisce: un tavolo intero passa i cento milioni di punti.
+
+def _legno(h: int, w: int, q: float, rng: np.random.Generator, soglia: float, forza: float, lungo: float,
+           largo: float) -> Iterator[np.ndarray]:
+    """Fasce larghe appena accennate e pori: trattini scuri e netti, più fitti fra un anello e l'altro, con un filo
+    di luce sul bordo. `lungo` e `largo` in millimetri; `soglia`: più è alta e meno sono."""
+    p = max(1, round(q))
+    H, W, u = h // p + 2, w // p + 2, q / p
+    v = np.arange(H, dtype=np.float32)[:, None] / u + 9 * _onde(H, W, (110 * u, 420 * u), rng) + 1.3 * _onde(H, W, (24 * u, 130 * u), rng)
+    anelli = np.sin(v * 0.85 + 2.2 * np.sin(v * 0.21))
+    fasce = 0.09 * anelli + 0.20 * _onde(H, W, (34 * u, 300 * u), rng)
+    filo = max(1, round(0.28 * q))
+    for da in range(0, h, STRISCIA):
+        n = min(STRISCIA, h - da)
+        fuori = _ingrandisci(fasce, p, da, n, w) + 0.10 * _onde(n, w, (1.1 * q, 60 * q), rng)
+        g = rng.standard_normal((n, w), dtype=np.float32)
+        fuori += 0.10 * g
+        g = cv2.GaussianBlur(g, (0, 0), sigmaX=0.45 * q, sigmaY=max(0.5, largo * q))
+        pori = cv2.GaussianBlur(g, (2 * int(3 * lungo * q) + 1, 1), lungo * q)
+        pori = pori / float(pori.std()) + 0.4 / float(g.std()) * g + 0.5 * _ingrandisci(anelli, p, da, n, w)
+        pori = np.clip((pori - soglia) * 1.4, 0, 1)
+        fuori -= forza * pori
+        fuori[filo:] += 0.45 * pori[:-filo] * (1 - pori[filo:])
+        yield fuori
+
+
+def _panno(h: int, w: int, q: float, rng: np.random.Generator) -> Iterator[np.ndarray]:
+    p = max(1, round(q))
+    macchie = 0.5 * _onde(h // p + 2, w // p + 2, (55 * q / p, 80 * q / p), rng)
+    for da in range(0, h, STRISCIA):
+        n = min(STRISCIA, h - da)
+        pelo = cv2.GaussianBlur(rng.standard_normal((n, w), dtype=np.float32), (0, 0), max(0.5, 0.16 * q))
+        yield 0.42 / float(pelo.std()) * pelo + _ingrandisci(macchie, p, da, n, w)
 
 
 # colore di base (BGR), quanto pesano le venature, superficie, quanto è lucido
 TAVOLI = {
-    "rovere nero": ((50, 53, 58), 0.42, _legno, 1.0),
-    "noce": ((58, 82, 118), 0.30, _legno, 0.55),
-    "rovere": ((112, 158, 196), 0.17, _legno, 0.5),
+    "rovere nero": ((50, 53, 58), 0.42, partial(_legno, soglia=1.1, forza=2.1, lungo=1.9, largo=0.12), 1.0),
+    "noce": ((58, 82, 118), 0.30, partial(_legno, soglia=1.3, forza=1.5, lungo=3.0, largo=0.06), 0.55),
+    "rovere": ((112, 158, 196), 0.17, partial(_legno, soglia=1.2, forza=1.7, lungo=3.5, largo=0.06), 0.5),
     "panno grigio": ((104, 102, 98), 0.13, _panno, 0.0),
     "panno verde": ((66, 98, 38), 0.16, _panno, 0.0),
     "cartoncino": ((206, 212, 214), 0.025, _panno, 0.15),
@@ -352,11 +377,14 @@ class Piano:
 
 def _piano(tipo: str, w: float, h: float, q: float, rng: np.random.Generator) -> Piano:
     base, forza, superficie, lucido = TAVOLI[tipo]
-    v = superficie(int(h * q), int(w * q), q, rng)
+    mappa, y = np.empty((int(h * q), int(w * q)), np.uint8), 0
+    for s in superficie(*mappa.shape, q, rng):
+        mappa[y:y + len(s)] = np.clip(s * 60 + 150, 0, 255)
+        y += len(s)
     livelli = (np.arange(256, dtype=np.float32) - 150) / 60
     # nel legno lo scuro è anche più caldo
     colori = np.array(base, np.float32) * np.exp(forza * livelli[:, None] * np.array([1.12, 1.0, 0.92], np.float32))
-    return Piano(np.clip(v * 60 + 150, 0, 255).astype(np.uint8), q, np.clip(colori, 0, 255).astype(np.uint8)[None], lucido)
+    return Piano(mappa, q, np.clip(colori, 0, 255).astype(np.uint8)[None], lucido)
 
 
 # --- il telefono ------------------------------------------------------------------------------------
@@ -413,15 +441,15 @@ class Luce:
     lampada: np.ndarray             # di quanto si sposta l'ombra, in mm per mm di altezza
     forza: float                    # quanta della luce viene da lei: il resto arriva da tutta la stanza
     macchie: list[tuple]            # (x, y, raggio, (b, g, r)): dove la luce cambia, e di quanto
-    riflessi: list[tuple]           # (x, y, raggio, (b, g, r)): lo stesso, ma è luce che si aggiunge
+    riflessi: list[tuple]           # (x, y, raggio, (b, g, r)): la lampada e la finestra viste nel lucido
 
 
-def _luce(w: float, h: float, lucido: float, lampada: float | None, rng: np.random.Generator) -> Luce:
+def _luce(w: float, h: float, lampada: float | None, rng: np.random.Generator) -> Luce:
     calda, fredda = np.array([-0.07, 0.0, 0.05]), np.array([0.05, 0.0, -0.05])
     macchie = [(rng.uniform(-0.2, 1.2) * w, rng.uniform(-0.2, 1.2) * h, rng.uniform(0.5, 0.9) * max(w, h),
                 tuple(rng.uniform(-0.13, 0.13) + tinta)) for tinta in (calda, fredda, 0 * calda)]
     riflessi = [(rng.uniform(0, w), rng.uniform(0, h), rng.uniform(90, 210),
-                 tuple(lucido * rng.uniform(14, 34) * tinta)) for tinta in (np.array([0.62, 0.86, 1.0]), np.array([1.0, 0.8, 0.55]))]
+                 tuple(rng.uniform(20, 60) * tinta)) for tinta in (np.array([0.62, 0.86, 1.0]), np.array([1.0, 0.8, 0.55]))]
     a, forza = rng.uniform(0, 2 * np.pi), rng.uniform(0.3, 0.55)
     return Luce(np.array([np.cos(a), np.sin(a)]) * rng.uniform(0.5, 1.0), forza if lampada is None else lampada, macchie,
                 riflessi)
@@ -517,6 +545,11 @@ def _scatta(finto: Finto, tel: Telefono, rng: np.random.Generator) -> np.ndarray
     m = cv2.remap(((a_terra + ORLO * 3) * piano.q).astype(np.float32), mx, my, cv2.INTER_LINEAR)
     grigio = cv2.remap(piano.mappa, m, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     img = cv2.LUT(cv2.merge([grigio] * 3), piano.tabella)
+    # i riflessi stanno sulla vernice, non nei pori, e si vedono dove il telefono li guarda
+    if piano.lucido:
+        r = np.clip(piano.lucido * _tinta(luce.riflessi, _specchio(a_terra, tel)), 0, 255)
+        r = cv2.remap(r, mx, my, cv2.INTER_LINEAR).astype(np.uint8)
+        img = cv2.add(img, cv2.multiply(r, cv2.merge([grigio] * 3), scale=1 / 150))
     del m, mx, my, grigio
 
     vicini = np.nonzero([((c > -90) & (c < (W + 90, H + 90))).all() for c in tel.proietta(finto.centro)])[0]
@@ -535,18 +568,14 @@ def _scatta(finto: Finto, tel: Telefono, rng: np.random.Generator) -> np.ndarray
     resta = (1 - luce.forza) * (1 - ombra) + luce.forza * (1 - netta)
     resta = cv2.resize((255 * resta ** GAMMA).astype(np.uint8), (W, H), interpolation=cv2.INTER_LINEAR)
     img = cv2.multiply(img, cv2.merge([resta] * 3), scale=1 / 255)
-    # i riflessi stanno sul tavolo: si vedono dove il telefono li guarda
-    if piano.lucido:
-        spinta = a_terra + (tel.C[:2] - a_terra) * 0.35
-        r = np.clip(_tinta(luce.riflessi, spinta), 0, 255)
-        img = cv2.add(img, cv2.remap(r, *_griglia(W, H, passo), cv2.INTER_LINEAR).astype(np.uint8))
     for k in vicini:
         _posa(img, finto, k, base[k], tel, rng)
     return _sviluppa(img, tel, a_terra, passo, luce, rng)
 
 
-def _griglia(W: int, H: int, passo: int) -> tuple[np.ndarray, np.ndarray]:
-    return np.meshgrid(np.arange(W, dtype=np.float32) / passo, np.arange(H, dtype=np.float32) / passo)
+def _specchio(xy: np.ndarray, tel: Telefono) -> np.ndarray:
+    """Un riflesso non sta fermo: spostando il telefono si sposta anche lui, un po' meno."""
+    return xy + (tel.C[:2] - xy) * 0.35
 
 
 def _posa(img: np.ndarray, finto: Finto, k: int, base: np.ndarray, tel: Telefono, rng: np.random.Generator) -> None:
@@ -588,7 +617,8 @@ def _posa(img: np.ndarray, finto: Finto, k: int, base: np.ndarray, tel: Telefono
     pende = -(cv2.Sobel(dolce, cv2.CV_32F, 1, 0) * verso[0] + cv2.Sobel(dolce, cv2.CV_32F, 0, 1) * verso[1])[..., None]
     pende *= 0.32 * px / 2.4
     col = (col * chiaro) * (1 - orlo * vicino ** 2) + np.array(CARTA, np.float32) * orlo * vicino ** 2
-    col = col * (1 + 0.24 * pende) + 120 * lucido * np.clip(pende - 0.42, 0, 1)
+    velo = 0.4 * lucido * _tinta(luce.riflessi, _specchio(finto.centro[k], tel))
+    col = col * (1 + 0.24 * pende) + 120 * lucido * np.clip(pende - 0.42, 0, 1) + velo
     cartone = np.array(CARTONE, np.float32) * (tono[..., None] * (1 + 0.22 * pende))
     zona = img[a[1]:b[1], a[0]:b[0]]
     fuori = zona * (1 - pieno[..., None]) + cartone
@@ -684,7 +714,7 @@ def genera(cartella: Path | str, immagine: np.ndarray | None = None, righe: int 
     tw, th = per_fila * passo + 6 * ORLO, -(-n // per_fila) * passo + 6 * ORLO
     densita = max(tel.densita(tel.riporta(tel.mezzo)) for tel in telefoni)
     piano = _piano(tavolo, tw, th, min(densita, float(np.sqrt(1.1e8 / (tw * th)))), np.random.default_rng(semi[1]))
-    luce = _luce(tw - 6 * ORLO, th - 6 * ORLO, piano.lucido, lampada, rng)
+    luce = _luce(tw - 6 * ORLO, th - 6 * ORLO, lampada, rng)
     stampa = _stampa(immagine, t, 1.1 * densita, np.random.default_rng(semi[2]))
     finto.studio = Studio(piano, luce, stampa, stampa.shape[1] / t.larghezza)
     finto.foto = _fotografa(finto, telefoni, interi, focale, qualita, insieme, semi[3])
