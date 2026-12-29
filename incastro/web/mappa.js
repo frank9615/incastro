@@ -991,13 +991,14 @@ class PittoreGL {
     }
     if (q.velo > 0) this._piano(coperta.tex, 1, 0, q.velo);
     if (!S?.n) return;
-    for (const [sopra, zone] of [[0, q.visibili], [1, q.scelte]]) {
-      if (!zone.length) continue;
+    const piani = [[0, q.visibili], [1, q.scelte]].filter(([, zone]) => zone.length);
+    for (const [sopra, zone] of piani) {
       if (S.piene & (1 << sopra)) this._riempi(zone, sopra);
       this._tratti(ALONE, zone, sopra);
       this._tratti(BORDO, zone, sopra);
-      if (q.nitide > 0) this._numeri(sopra);
     }
+    // i numeri dopo tutti i contorni: una sagoma che sta sopra non copre quelli delle vicine
+    if (q.nitide > 0) for (const [sopra] of piani) this._numeri(sopra);
   }
 
   chiudi() {
@@ -1097,25 +1098,37 @@ class Pittore2D {
       g.fill(v, 'evenodd');
     }
     if (!S?.n) return;
-    this._sagome(elenco(q.visibili).filter((i) => !S.tabella[S.posto(i, 3) + 1]));
-    this._sagome(elenco(q.scelte));
+    const piani = [elenco(q.visibili).filter((i) => !S.tabella[S.posto(i, 3) + 1]), elenco(q.scelte)];
+    for (const quali of piani) this._contorni(quali);
+    if (q.nitide > 0) for (const quali of piani) this._numeri(quali);
   }
 
-  _sagome(quali) {
+  _tinta(o, alfa = 1) {
+    const [r, g, b, a] = this.S.tabella.subarray(o, o + 4);
+    return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)} / ${a * alfa})`;
+  }
+
+  /** Sotto il velo si spengono anche contorni e numeri. */
+  _vivo(i) {
+    return 1 - this.q.velo * (1 - this.S.tabella[this.S.posto(i, 4)]);
+  }
+
+  _contorni(quali) {
     const { g, S, q } = this, { tabella } = S;
-    const tinta = (o, alfa = 1) => {
-      const [r, v, b, a] = tabella.subarray(o, o + 4);
-      return `rgb(${Math.round(r * 255)} ${Math.round(v * 255)} ${Math.round(b * 255)} / ${a * alfa})`;
-    };
-    // sotto il velo si spengono anche i contorni
-    const vivo = (i) => 1 - q.velo * (1 - tabella[S.posto(i, 4)]);
     g.save();
     g.setTransform(this.mossa);
     g.lineJoin = 'round';
+    // quelle della stessa tinta si riempiono insieme: fra due pezzi accostati non resta un filo
+    const tinte = new Map();
     for (const i of quali) {
       if (!tabella[S.posto(i, 1) + 3]) continue;
-      g.fillStyle = tinta(S.posto(i, 1), vivo(i));
-      g.fill(this._via(i));
+      const colore = this._tinta(S.posto(i, 1), this._vivo(i));
+      if (!tinte.has(colore)) tinte.set(colore, new Path2D());
+      tinte.get(colore).addPath(this._via(i));
+    }
+    for (const [colore, vie] of tinte) {
+      g.fillStyle = colore;
+      g.fill(vie);
     }
     for (const i of quali) {
       const o = S.posto(i, 0), altro = S.posto(i, 3);
@@ -1125,11 +1138,14 @@ class Pittore2D {
       g.strokeStyle = tabella[altro + 2] ? 'rgb(255 255 255 / 0.3)' : 'rgb(0 0 0 / 0.3)';
       g.stroke(this._via(i));
       g.lineWidth = l;
-      g.strokeStyle = tinta(o, vivo(i));
+      g.strokeStyle = this._tinta(o, this._vivo(i));
       g.stroke(this._via(i));
     }
     g.restore();
-    if (!(q.nitide > 0)) return;
+  }
+
+  _numeri(quali) {
+    const { g, S, q } = this;
     g.save();
     g.font = `600 ${q.corpo}px system-ui, sans-serif`;
     if (this.famiglia) g.font = `600 ${q.corpo}px ${this.famiglia}`;
@@ -1140,10 +1156,10 @@ class Pittore2D {
       if (!S.testi[i]) continue;
       const x = (S.centri[2 * i] - q.c[0]) * q.s + q.o[0];
       const y = (S.centri[2 * i + 1] - q.c[1]) * q.s + q.o[1] + q.corpo * 0.36;
-      g.globalAlpha = q.nitide * vivo(i);
-      g.strokeStyle = tabella[S.posto(i, 3) + 3] ? '#fff' : '#0b0f12';
+      g.globalAlpha = q.nitide * this._vivo(i);
+      g.strokeStyle = S.tabella[S.posto(i, 3) + 3] ? '#fff' : '#0b0f12';
       g.strokeText(S.testi[i], x, y);
-      g.fillStyle = tinta(S.posto(i, 2));
+      g.fillStyle = this._tinta(S.posto(i, 2));
       g.fillText(S.testi[i], x, y);
     }
     g.restore();
@@ -1408,8 +1424,10 @@ export class Mappa {
       return;
     }
     const densita = Math.min(devicePixelRatio || 1, 3), esatta = e?.devicePixelContentBoxSize?.[0];
-    const [L, A] = esatta && densita === devicePixelRatio ? [esatta.inlineSize, esatta.blockSize]
-      : [Math.round(l * densita), Math.round(h * densita)];
+    let [L, A] = [Math.round(l * densita), Math.round(h * densita)];
+    // i punti esatti dello schermo, se tornano con la densità: qualche browser li dà senza contarla
+    const torna = esatta && Math.abs(esatta.inlineSize - L) < 2 && Math.abs(esatta.blockSize - A) < 2;
+    if (torna) [L, A] = [esatta.inlineSize, esatta.blockSize];
     if (this.tela.width !== L || this.tela.height !== A) [this.tela.width, this.tela.height] = [L, A];
     const nuova = !this.l;
     Object.assign(this, { l, h, dpr: L / l });
