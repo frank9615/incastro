@@ -327,6 +327,55 @@ def _raddrizza_lato(b: Banco, n: int, i: int) -> None:
         b.M[n, g][fuori] = 0
 
 
+def scarto_vero(b: Banco) -> float:
+    """Quanto si scostano, a metà classifica, i lati di pezzi che stanno davvero accanto (in caselle)."""
+    c = fo.confronta_lati(b.forme, 1.0)
+    riga = {tuple(x): k for k, x in enumerate(c.sporgenze.tolist())}
+    colonna = {tuple(x): k for k, x in enumerate(c.incavi.tolist())}
+    chi = {int(x): n for n, x in enumerate(b.G[:, 0]) if x >= 0}
+    s = []
+    for x, n in chi.items():
+        for d, y in ((1, x + 1 if (x + 1) % b.colonne else -1), (2, x + b.colonne)):
+            if y in chi:
+                q = chi[y]
+                i, j = (n, int((d + b.G[n, 1]) % 4)), (q, int((d + 2 + b.G[q, 1]) % 4))
+                s += [c.scarto[riga[u], colonna[v]] for u, v in ((i, j), (j, i)) if u in riga and v in colonna]
+    return float(np.median(s))
+
+
+def _disturba(f: fo.Forma, quanto: float, misure: tuple[float, float], rng) -> fo.Forma:
+    """Il contorno con un tremolio liscio, di traverso al bordo; i lati restano numerati come prima."""
+    n = len(f.contorno)
+    passo = np.hypot(*(np.roll(f.contorno, -1, 0) - f.contorno).T).mean()
+    onda = fo._liscia(rng.standard_normal((n, 1)), 0.05 / passo) * np.sqrt(2 * np.sqrt(np.pi) * 0.05 / passo)
+    punti = 100.0       # `analizza` si aspetta un contorno in punti di foto
+    g = fo.analizza((f.contorno + fo._normali(fo._liscia(f.contorno, 1.5)) * onda * quanto) * punti,
+                    (misure[0] * punti, misure[1] * punti))
+    if g is None:
+        return f
+    g = sl._scala(g, np.zeros(2), 1 / punti)
+    k = int(np.argmin([np.hypot(*(np.roll(g.angoli, -k, 0) - f.angoli).T).sum() for k in range(4)]))
+    tipi = np.where(f.tipi == fo.IGNOTO, fo.IGNOTO, np.roll(g.tipi, -k))
+    return fo.Forma(g.contorno, np.roll(g.angoli, -k, 0), tipi, np.roll(g.lunghezze, -k), np.roll(g.profili, -k, 0),
+                    g.qualita, g.lato)
+
+
+def contorni_incerti(b: Banco, scarto: float, seme: int = 6) -> Banco:
+    """Foto fatte da più lontano: i contorni tremano finché due lati giusti si scostano di `scarto` caselle."""
+    misure = fo.misure_tipiche(b.forme)
+    prima, quanto = scarto_vero(b), 0.0
+    if scarto <= prima:
+        return b
+    ora = b
+    for _ in range(3):      # i quadrati si sommano: due misure bastano a sapere quanto deve tremare
+        quanto = 0.7 * scarto if not quanto else quanto * np.sqrt((scarto ** 2 - prima ** 2)
+                                                                  / max(scarto_vero(ora) ** 2 - prima ** 2, 1e-8))
+        rng = np.random.default_rng(seme)
+        ora = b.prendi(np.arange(len(b.forme)))
+        ora.forme = [f and _disturba(f, quanto, misure, rng) for f in b.forme]
+    return ora
+
+
 def tinta_unita(b: Banco, immagine, angoli, zona: tuple[int, int, int, int], colore=(62, -8, -32), seme: int = 3):
     """Cielo (o notte): in quelle caselle (r0, c0, r1, c1) figura e pezzi hanno un colore solo, appena sfumato."""
     rng = np.random.default_rng(seme)
@@ -538,6 +587,17 @@ def _figura_sbagliata(tavolo: str, altra: str) -> Prova:
     if (np.ptp(a[:, 0]) > np.ptp(a[:, 1])) != (b.colonne > b.righe):    # stesso verso: così sbaglia solo il disegno
         im, a = np.ascontiguousarray(np.rot90(im)), np.stack([a[:, 1], im.shape[1] - 1 - a[:, 0]], 1)[[1, 2, 3, 0]]
     return Prova(b, im, a, 1000, False)
+
+
+def _incerto(tavolo: str, scarto: float) -> Prova:
+    b = banco(tavolo)
+    return Prova(contorni_incerti(b, scarto), *_figura(b), 1000)
+
+
+for _t, _nome in (("cervo12", "cervo"), ("venezia20", "venezia"), ("prova", "prova")):
+    for _s in (0.010, 0.015, 0.020):
+        caso(f"{_nome}-{1000 * _s:.0f}", f"{_nome}, contorni incerti: due lati giusti si scostano di {_s} caselle")(
+            lambda t=_t, s=_s: _incerto(t, s))
 
 
 caso("altra-figura", "pezzi del cervo, figura di Venezia")(lambda: _figura_sbagliata("cervo12", "venice"))
