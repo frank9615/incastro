@@ -50,7 +50,7 @@ PAROLE = {
 }
 _FOGLIO = """<!doctype html><html lang="it"><meta charset="utf-8"><title>Incastro</title><style>
 html, body { height: 100%%; margin: 0; background: %s; color: #18242b; font: 17px/1.5 "Segoe UI", system-ui, sans-serif }
-body { display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center }
+body { display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; padding: 0 5%% }
 svg { width: 84px; animation: su 1.4s ease-in-out infinite alternate }
 @keyframes su { from { opacity: .35 } } @media (prefers-reduced-motion: reduce) { svg { animation: none } }
 h1 { font-size: 26px; margin: 0 } p { max-width: 34em; margin: 0 } code { user-select: all }
@@ -83,10 +83,11 @@ class Incastro:
         try:
             import webview
             webview.settings["ALLOW_DOWNLOADS"] = True
-            largo, alto = _schermo()
+            schermo_w, schermo_h = _schermo()
+            w, h = int(min(1440, 0.92 * schermo_w)), int(min(940, 0.86 * schermo_h))
             f = self._finestra = webview.create_window(
-                "Incastro", html=_FOGLIO % (SFONDO, _disegno()), width=int(min(1440, 0.92 * largo)), height=int(min(940, 0.86 * alto)),
-                min_size=(int(min(960, 0.9 * largo)), int(min(640, 0.8 * alto))), background_color=SFONDO, text_select=True)
+                "Incastro", html=_FOGLIO % (SFONDO, _disegno()), width=w, height=h, x=int(schermo_w - w) // 2,
+                y=int(schermo_h - h) // 3, min_size=(min(w, 960), min(h, 640)), background_color=SFONDO, text_select=True)
             aperta, chiusa = threading.Event(), threading.Event()
             f.events.initialized += lambda renderer: renderer != "mshtml"       # il vecchio Explorer non sa leggere la pagina
             f.events.shown += aperta.set
@@ -110,6 +111,7 @@ class Incastro:
         aperta.wait()
         if WINDOWS and not chiusa.is_set():
             self._maniglia = f.native.Handle.ToInt64()
+            _barra_chiara(self._maniglia)
         try:
             server = self.accendi()
         except Exception:
@@ -162,14 +164,13 @@ class Incastro:
         if self.server and not self.server.ferma():
             log.error("il server non si è fermato in tempo")
         import psutil
-        # il browser aperto da un link può essere figlio nostro: quello resta
-        nostri = {Path(sys.executable).name.lower(), "msedgewebview2.exe"}
         figli = []
         for p in psutil.Process().children(recursive=True):
             with contextlib.suppress(psutil.Error):
-                if p.name().lower() in nostri:
+                # solo quelli dei conti: un browser aperto da un link resta, WebView2 se ne va da sé quando finiamo
+                if p.name().lower() == Path(sys.executable).name.lower():
                     figli.append(p)
-        for p in psutil.wait_procs(figli, timeout=4)[1]:
+        for p in psutil.wait_procs(figli, timeout=1.5)[1]:
             with contextlib.suppress(psutil.Error):
                 p.kill()
 
@@ -242,6 +243,12 @@ def _schermo() -> tuple[float, float]:
     import webview
     s = webview.screens[0]
     return s.width, s.height
+
+
+def _barra_chiara(finestra: int) -> None:
+    """La barra del titolo dello stesso colore della testata: l'app è chiara anche quando Windows è scuro."""
+    for cosa, valore in ((20, 0), (35, 0xF6F7F5), (36, 0x2B2418)):      # scura?, sfondo, testo (blu, verde, rosso)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(finestra), cosa, ctypes.byref(ctypes.c_int(valore)), 4)
 
 
 def _disegno() -> str:
